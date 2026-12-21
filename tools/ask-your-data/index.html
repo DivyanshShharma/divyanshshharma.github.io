@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask Your Data – Text-to-SQL Assistant</title>
+<meta name="description" content="Ask questions about a CSV or Excel file in plain English or Hindi. AI writes the SQL, the query runs in your browser, and you get a table, a chart and a short summary. Includes automatic data quality checks.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../lib/shared.css">
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../assets/icons/favicon.png">
+<meta name="theme-color" content="#0E6E66">
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div>
+      <a class="back" href="../index.html">BI Copilot › All tools</a>
+      <h1>Ask Your Data</h1>
+      <p class="lede">Text-to-SQL assistant. Load a CSV or Excel file, ask a question in English or Hindi, and get the SQL, the answer table, a chart and a short summary. Everything runs in your browser.</p>
+    </div>
+  </div>
+
+  <div id="settings"></div>
+
+  <section class="card">
+    <h2>1. Load data</h2>
+    <div class="row">
+      <input type="file" id="file" accept=".csv,.xlsx,.xls,.txt" aria-label="Choose a CSV or Excel file">
+      <label for="sampleSel" class="small">or a sample</label><select id="sampleSel" style="max-width:260px"><option value="">Choose a sample…</option><option value="school_issues">School programme (with data issues)</option></select>
+      <button class="btn ghost small hidden" id="toDesigner">Design a dashboard from this data →</button>
+    </div>
+    <div id="sheetPick" class="row hidden" style="margin-top:8px"><label for="sheetSel">Sheet</label><select id="sheetSel" style="max-width:260px"></select></div>
+    <div id="dataInfo" class="small muted" style="margin-top:10px">No data loaded yet.</div>
+  </section>
+
+  <section class="card" id="work">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-panel="pAsk" aria-selected="true">Ask a question</button>
+      <button class="tab" role="tab" data-panel="pQuality" aria-selected="false">Data quality</button>
+      <button class="tab" role="tab" data-panel="pSql" aria-selected="false">Write SQL</button>
+      <button class="tab" role="tab" data-panel="pPreview" aria-selected="false">Preview data</button>
+    </div>
+
+    <div id="pAsk">
+      <label for="q">Your question</label>
+      <textarea id="q" rows="2" placeholder="e.g. Which 5 districts have the lowest average attendance? / किस जिले में सबसे ज़्यादा active students हैं?"></textarea>
+      <div class="row" id="suggest" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:10px">
+        <div><label for="lang">Summary language</label><select id="lang"><option>English</option><option>Hindi</option><option>Hinglish</option></select></div>
+        <label class="small" style="font-weight:400"><input type="checkbox" id="sendResult" checked> Send the result table (not raw data) to AI for the summary</label>
+        <label class="small" style="font-weight:400"><input type="checkbox" id="sendSample"> Also send 5 sample rows for better SQL</label>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="ask">Ask</button><span id="askMsg" class="small muted"></span></div>
+      <div id="answer" class="hidden" style="margin-top:16px">
+        <label for="genSql">Generated SQL (you can edit and re-run)</label>
+        <textarea id="genSql" class="code" rows="5"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn small ghost" id="rerun">Re-run SQL</button><button class="btn small ghost" id="dlRes">Download result (CSV)</button></div>
+        <div id="summary" class="note info hidden"></div>
+        <div class="chartbox hidden" id="chartBox" style="margin-top:14px"><canvas id="chart" aria-label="Chart of the result"></canvas></div>
+        <div id="result" style="margin-top:14px"></div>
+      </div>
+    </div>
+
+    <div id="pQuality" class="hidden">
+      <p class="small muted">Automatic checks for duplicates, missing values, extra spaces, inconsistent code lengths, numbers stored as text and out-of-range values. No AI needed.</p>
+      <div class="row"><button class="btn" id="runQa">Run checks</button><button class="btn ghost small hidden" id="explainQa">Explain issues with AI</button><button class="btn ghost small hidden" id="dlQa">Download QA report (Excel)</button></div>
+      <div id="qaExplain" class="note info hidden"></div>
+      <div id="qaIssues" style="margin-top:14px"></div>
+      <div id="qaProfile" style="margin-top:14px"></div>
+    </div>
+
+    <div id="pSql" class="hidden">
+      <label for="sql">SQL (SQLite dialect, table name: data)</label>
+      <textarea id="sql" class="code" rows="6">SELECT * FROM data LIMIT 50;</textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" id="runSql">Run</button><span id="sqlMsg" class="small muted"></span></div>
+      <div id="sqlResult" style="margin-top:14px"></div>
+    </div>
+
+    <div id="pPreview" class="hidden"><div id="preview"></div></div>
+  </section>
+
+  <footer class="foot">Built by Divyansh Sharma. SQL runs locally with SQLite (sql.js). Only the table's column names and types go to the AI by default.</footer>
+</div>
+
+<script src="../../lib/sql-wasm.js"></script>
+<script src="../../lib/xlsx.full.min.js"></script>
+<script src="../../lib/chart.umd.js"></script>
+<script src="../../lib/shared.js"></script>
+<script src="../../lib/samples.js"></script>
+<script>
+let DEMO_SQL = {}, SQL, db = null, cols = [], types = {}, rowCount = 0, chart = null, lastResult = null, qaReport = null, workbook = null;
+
+mountSettings($("#settings"));
+setTabs($("#work"));
+
+initSqlJs({ locateFile: f => "../../lib/" + f }).then(s => {
+  SQL = s;
+  // Open with a sample so the page shows a real result straight away.
+  if (!db) { $("#sampleSel").value = "sales"; $("#sampleSel").dispatchEvent(new Event("change")); const c = $("#suggest .chip"); if (c) { c.click(); $("#ask").click(); } }
+});
+
+// ---------- Loading ----------
+const NUM_RE = /^-?\d+(\.\d+)?$/;
+const looksLikeCode = name => /(code|_id$|^id$|udise|pin|phone|mobile)/i.test(name);
+
+function loadRows(header, rows) {
+  header = header.map((h, i) => String(h ?? "").trim() || `column_${i + 1}`);
+  const seen = {};
+  header = header.map(h => { seen[h] = (seen[h] || 0) + 1; return seen[h] > 1 ? `${h}_${seen[h]}` : h; });
+  rows = rows.filter(r => r.some(v => v !== null && v !== ""));
+  types = {};
+  header.forEach((h, i) => {
+    const vals = rows.map(r => r[i]).filter(v => v !== null && v !== "" && v !== undefined);
+    const allNum = vals.length > 0 && vals.every(v => typeof v === "number" || NUM_RE.test(String(v).trim()));
+    types[h] = allNum && !looksLikeCode(h) ? (vals.every(v => Number.isInteger(+v)) ? "INTEGER" : "REAL") : "TEXT";
+  });
+  db = new SQL.Database();
+  db.run(`CREATE TABLE data (${header.map(h => `"${h.replace(/"/g, '""')}" ${types[h]}`).join(", ")})`);
+  const stmt = db.prepare(`INSERT INTO data VALUES (${header.map(() => "?").join(",")})`);
+  db.run("BEGIN");
+  for (const r of rows) {
+    stmt.run(header.map((h, i) => {
+      let v = r[i];
+      if (v === undefined || v === "") return null;
+      if (v instanceof Date) return v.toISOString().slice(0, 10);
+      if (types[h] !== "TEXT") return v === null ? null : +v;
+      return v === null ? null : String(v);
+    }));
+  }
+  db.run("COMMIT"); stmt.free();
+  cols = header; rowCount = rows.length;
+  $("#dataInfo").innerHTML = `<b>${rowCount.toLocaleString("en-IN")}</b> rows, <b>${cols.length}</b> columns loaded as table <code>data</code>: ` +
+    cols.map(c => `<span class="chip" style="cursor:default">${esc(c)} <span class="muted">${types[c].toLowerCase()}</span></span>`).join(" ");
+  const p = runQuery("SELECT * FROM data LIMIT 200"); renderTable($("#preview"), p.columns, p.values);
+  $("#qaIssues").innerHTML = ""; $("#qaProfile").innerHTML = ""; $("#qaExplain").classList.add("hidden");
+  $("#explainQa").classList.add("hidden"); $("#dlQa").classList.add("hidden");
+  renderSuggestions();
+  $("#toDesigner").classList.remove("hidden");
+}
+
+function readWorkbookSheet(name) {
+  const aoa = XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, raw: true, defval: null });
+  if (!aoa.length) { $("#dataInfo").textContent = "That sheet is empty."; return; }
+  loadRows(aoa[0], aoa.slice(1));
+}
+
+$("#file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  TABLE_NAME = f.name.replace(/\.[^.]+$/, "").replace(/[^\w]+/g, "_");
+  if (!SQL) { $("#dataInfo").textContent = "Still loading the SQL engine, try again in a second."; return; }
+  $("#dataInfo").innerHTML = '<span class="spinner"></span> Reading file…';
+  try {
+    const isCsv = /\.(csv|txt)$/i.test(f.name);
+    workbook = isCsv ? XLSX.read(await f.text(), { type: "string", raw: true })
+                     : XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true });
+    const names = workbook.SheetNames;
+    $("#sheetPick").classList.toggle("hidden", names.length < 2);
+    $("#sheetSel").innerHTML = names.map(n => `<option>${esc(n)}</option>`).join("");
+    readWorkbookSheet(names[0]);
+  } catch (err) { $("#dataInfo").textContent = "Could not read this file: " + err.message; }
+};
+$("#sheetSel").onchange = e => readWorkbookSheet(e.target.value);
+
+// Sample data: synthetic school usage data, with a few deliberate quality issues to demo the checks.
+function sampleData() {
+  let s = 42; const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const states = { "Jharkhand": ["Ranchi", "Dhanbad", "Bokaro", "Hazaribagh"], "Maharashtra": ["Pune", "Nagpur", "Nashik"], "Madhya Pradesh": ["Bhopal", "Indore", "Sagar"], "Himachal Pradesh": ["Shimla", "Mandi", "Kangra"] };
+  const months = ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11"];
+  const header = ["school_code", "state", "district", "month", "grade", "registered_students", "active_students", "usage_minutes", "attendance_pct"];
+  const schools = [];
+  Object.entries(states).forEach(([st, ds]) => ds.forEach(d => { for (let i = 0; i < 6; i++) schools.push([String(20200000000 + Math.floor(rnd() * 9e8)), st, d]); }));
+  const rows = [];
+  schools.forEach(([code, st, d]) => months.forEach(m => [6, 7, 8].forEach(g => {
+    const reg = 20 + Math.floor(rnd() * 60), act = Math.floor(reg * (0.2 + rnd() * 0.7));
+    rows.push([code, st, d, m, g, reg, act, Math.round(act * (5 + rnd() * 40)), Math.round((55 + rnd() * 40) * 10) / 10]);
+  })));
+  rows[5][8] = null; rows[40][8] = null; rows[77][8] = null; rows[120][6] = null;
+  rows[10][2] = "Ranchi "; rows[11][2] = " Ranchi";
+  rows[200][0] = "2020123"; rows[201][0] = "202012345678";
+  rows[300][8] = 112.5; rows[301][6] = -3;
+  rows.push([...rows[15]], [...rows[16]]);
+  return { header, rows };
+}
+Samples.list.forEach(([id, n]) => $("#sampleSel").insertAdjacentHTML("beforeend", `<option value="${id}">${esc(n)}</option>`));
+let TABLE_NAME = "data";
+$("#sampleSel").onchange = e => {
+  const id = e.target.value; if (!id) return;
+  if (!SQL) { $("#dataInfo").textContent = "Still loading the SQL engine, try again in a second."; e.target.value = ""; return; }
+  $("#sheetPick").classList.add("hidden");
+  if (id === "school_issues") { const { header, rows } = sampleData(); TABLE_NAME = "Schools"; loadRows(header, rows); }
+  else { const s = Samples.get(id); TABLE_NAME = s.table; loadRows(s.header, s.rows); }
+};
+$("#toDesigner").onclick = () => {
+  const r = runQuery("SELECT * FROM data");
+  try { sessionStorage.setItem("designer_handoff", JSON.stringify({ table: TABLE_NAME, header: r.columns, rows: r.values })); location.href = "../dashboard-designer/index.html?from=ask"; }
+  catch (e) { alert("This file is too large to pass across. Open AI Dashboard Designer and load the same file there."); }
+};
+
+function renderSuggestions() {
+  const isDate = c => /(date|month|period|year|day)$/i.test(c) || /^(date|month)/i.test(c);
+  const num = cols.filter(c => types[c] !== "TEXT" && !isDate(c) && !/(grade|year|tenure)/i.test(c));
+  const txt = cols.filter(c => types[c] === "TEXT" && !looksLikeCode(c) && !isDate(c));
+  const main = ["revenue|sales", "amount|value", "profit", "active", "headcount", "count|units"].map(p => num.find(c => new RegExp(p, "i").test(c))).find(Boolean) || num[0];
+  const dateCol = cols.find(isDate);
+  const sample = cols.includes("attendance_pct") ? [
+    "Which 5 districts have the lowest average attendance?",
+    "Monthly trend of active students by state",
+    "Activation rate (active / registered) by grade",
+    "किस जिले में सबसे ज़्यादा usage minutes हैं?"
+  ] : main && txt.length ? [`Top 5 ${txt[txt.length > 1 ? 1 : 0]} by total ${main}`, `Total ${main} by ${txt[0]}`, ...(dateCol ? [`Monthly trend of ${main}`] : []), `${txt[0]} ke hisaab se average ${main} kya hai?`] : ["How many rows are there?", "Show the first 20 rows"];
+  const Q = c => `"${c}"`;
+  DEMO_SQL = {};
+  if (cols.includes("attendance_pct")) {
+    DEMO_SQL[sample[0]] = { sql: 'SELECT "district", ROUND(AVG("attendance_pct"), 2) AS avg_attendance FROM data GROUP BY "district" ORDER BY avg_attendance ASC LIMIT 5', chart: { type: "bar", x: "district", y: ["avg_attendance"] }, title: "Lowest attendance districts" };
+    DEMO_SQL[sample[1]] = { sql: 'SELECT "month", SUM("active_students") AS active_students FROM data GROUP BY "month" ORDER BY "month"', chart: { type: "line", x: "month", y: ["active_students"] }, title: "Active students by month" };
+    DEMO_SQL[sample[2]] = { sql: 'SELECT "grade", ROUND(100.0 * SUM("active_students") / SUM("registered_students"), 2) AS activation_pct FROM data GROUP BY "grade" ORDER BY "grade"', chart: { type: "bar", x: "grade", y: ["activation_pct"] }, title: "Activation rate by grade" };
+    DEMO_SQL[sample[3]] = { sql: 'SELECT "district", SUM("usage_minutes") AS usage_minutes FROM data GROUP BY "district" ORDER BY usage_minutes DESC LIMIT 10', chart: { type: "bar", x: "district", y: ["usage_minutes"] }, title: "Usage minutes by district" };
+  } else if (main && txt.length) {
+    const a = txt[txt.length > 1 ? 1 : 0], b = txt[0];
+    DEMO_SQL[sample[0]] = { sql: `SELECT ${Q(a)}, SUM(${Q(main)}) AS total_${main} FROM data GROUP BY ${Q(a)} ORDER BY 2 DESC LIMIT 5`, chart: { type: "bar", x: a, y: ["total_" + main] }, title: `Top 5 ${a}` };
+    DEMO_SQL[sample[1]] = { sql: `SELECT ${Q(b)}, SUM(${Q(main)}) AS total_${main} FROM data GROUP BY ${Q(b)} ORDER BY 2 DESC`, chart: { type: "bar", x: b, y: ["total_" + main] }, title: `${main} by ${b}` };
+    if (dateCol) DEMO_SQL[sample[2]] = { sql: `SELECT SUBSTR(${Q(dateCol)}, 1, 7) AS month, SUM(${Q(main)}) AS total_${main} FROM data GROUP BY 1 ORDER BY 1`, chart: { type: "line", x: "month", y: ["total_" + main] }, title: `${main} by month` };
+    DEMO_SQL[sample[sample.length - 1]] = { sql: `SELECT ${Q(b)}, ROUND(AVG(${Q(main)}), 2) AS avg_${main} FROM data GROUP BY ${Q(b)} ORDER BY 2 DESC`, chart: { type: "bar", x: b, y: ["avg_" + main] }, title: `Average ${main} by ${b}` };
+  }
+  $("#suggest").innerHTML = sample.map(q => `<button class="chip">${esc(q)}</button>`).join("");
+  $$("#suggest .chip").forEach(b => b.onclick = () => { $("#q").value = b.textContent; });
+}
+
+// ---------- SQL ----------
+function runQuery(sql) {
+  const res = db.exec(sql);
+  if (!res.length) return { columns: [], values: [] };
+  return res[res.length - 1];
+}
+function isReadOnly(sql) {
+  const s = sql.trim().replace(/^--.*$/gm, "").trim().toLowerCase();
+  return /^(select|with)\b/.test(s) && !/\b(insert|update|delete|drop|alter|create|attach|pragma|replace)\b/.test(s);
+}
+function needData() { if (!db) { alert("Load a file or the sample data first."); return true; } return false; }
+
+$("#runSql").onclick = () => {
+  if (needData()) return;
+  const sql = $("#sql").value;
+  try {
+    if (!isReadOnly(sql)) throw new Error("Only SELECT queries are allowed here.");
+    const r = runQuery(sql); renderTable($("#sqlResult"), r.columns, r.values);
+    $("#sqlMsg").textContent = `${r.values.length.toLocaleString("en-IN")} rows`;
+  } catch (e) { $("#sqlMsg").textContent = ""; $("#sqlResult").innerHTML = `<div class="note bad">${esc(e.message)}</div>`; }
+};
+
+// ---------- Ask ----------
+function schemaText() {
+  let t = `Table "data" (${rowCount} rows). Columns:\n` + cols.map(c => `- "${c}" ${types[c]}`).join("\n");
+  if ($("#sendSample").checked) {
+    const s = runQuery("SELECT * FROM data LIMIT 5");
+    t += "\nSample rows:\n" + s.values.map(r => JSON.stringify(r)).join("\n");
+  } else {
+    const textCols = cols.filter(c => types[c] === "TEXT" && !looksLikeCode(c)).slice(0, 6);
+    textCols.forEach(c => {
+      const v = runQuery(`SELECT DISTINCT "${c}" FROM data WHERE "${c}" IS NOT NULL LIMIT 8`).values.map(r => r[0]);
+      const n = runQuery(`SELECT COUNT(DISTINCT "${c}") FROM data`).values[0][0];
+      if (n <= 40) t += `\nExample values of "${c}": ${v.map(x => JSON.stringify(x)).join(", ")}`;
+    });
+  }
+  return t;
+}
+
+async function askSql(question, prevSql, prevError) {
+  let prompt = `You write SQLite queries for a single table. ${schemaText()}
+
+Rules:
+- Return only one read-only query (SELECT or WITH). Always quote column names with double quotes.
+- Use SQLite functions only (no ILIKE, no DATE_TRUNC). Round decimals to 2 places.
+- Add LIMIT 500 unless the question needs fewer rows. Prefer aggregated, readable results with clear column aliases.
+- The question may be in English, Hindi or Hinglish.
+- Suggest a chart: "bar" for categories, "line" for a time trend, "none" if a chart does not help. x = label column, y = list of numeric columns from your result.
+
+Return JSON: {"sql": "...", "chart": {"type": "bar|line|none", "x": "column", "y": ["column"]}, "title": "short title"}
+
+Question: ${question}`;
+  if (prevSql) prompt += `\n\nYour previous query failed:\n${prevSql}\nError: ${prevError}\nFix it.`;
+  return Gemini.generate(prompt, { json: true, temperature: 0.1 });
+}
+
+function drawChart(spec, r) {
+  if (chart) { chart.destroy(); chart = null; }
+  const box = $("#chartBox");
+  if (!spec || spec.type === "none" || !r.values.length || r.values.length > 60) { box.classList.add("hidden"); return; }
+  const xi = r.columns.indexOf(spec.x);
+  const ys = (spec.y || []).map(y => r.columns.indexOf(y)).filter(i => i >= 0 && r.values.every(v => v[i] === null || typeof v[i] === "number"));
+  if (xi < 0 || !ys.length) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  const css = getComputedStyle(document.documentElement);
+  const palette = [css.getPropertyValue("--accent").trim(), "#C2410C", "#6D28D9", "#0369A1"];
+  chart = new Chart($("#chart"), {
+    type: spec.type === "line" ? "line" : "bar",
+    data: { labels: r.values.map(v => v[xi]), datasets: ys.map((i, k) => ({ label: r.columns[i], data: r.values.map(v => v[i]), backgroundColor: palette[k % 4], borderColor: palette[k % 4], tension: .25 })) },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: ys.length > 1, labels: { color: css.getPropertyValue("--ink") } } },
+      scales: { x: { ticks: { color: css.getPropertyValue("--muted") } }, y: { ticks: { color: css.getPropertyValue("--muted") }, beginAtZero: true } } }
+  });
+}
+
+async function summarise(question, r) {
+  const box = $("#summary");
+  if (!$("#sendResult").checked || !r.values.length) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden"); box.innerHTML = '<span class="spinner"></span> Writing summary…';
+  const lang = $("#lang").value;
+  const table = [r.columns.join(" | "), ...r.values.slice(0, 40).map(v => v.join(" | "))].join("\n");
+  try {
+    const text = await Gemini.generate(`Question: ${question}\nResult table:\n${table}\n\nWrite 2-3 short sentences answering the question for a busy manager, using the numbers. Language: ${lang}${lang === "Hinglish" ? " (Hindi written in Roman script, mixed with English terms)" : ""}. No preamble, no markdown.`, { temperature: 0.3 });
+    box.textContent = text.trim();
+  } catch (e) { box.textContent = e.message; }
+}
+
+let lastSpec = null, lastQuestion = "";
+function showResult(sql, spec) {
+  const r = runQuery(sql); lastResult = r;
+  renderTable($("#result"), r.columns, r.values); drawChart(spec, r);
+  return r;
+}
+
+$("#ask").onclick = async () => {
+  if (needData()) return;
+  const q = $("#q").value.trim(); if (!q) { $("#q").focus(); return; }
+  const msg = $("#askMsg");
+  if (!Gemini.hasKey()) {
+    const d = DEMO_SQL[q];
+    if (!d) { msg.innerHTML = 'AI is off. Pick one of the suggested questions to see a demo, write SQL in the "Write SQL" tab, or <a href="#" onclick="openSettings();return false">add your free key</a>.'; return; }
+    $("#answer").classList.remove("hidden"); $("#genSql").value = d.sql; const r = showResult(d.sql, d.chart);
+    lastSpec = d.chart; lastQuestion = q;
+    const box = $("#summary"); box.classList.remove("hidden");
+    const xi = 0, yi = r.columns.length - 1, top = r.values[0];
+    const fmtv = v => typeof v === "number" ? v.toLocaleString("en-IN") : v;
+    if (d.chart.type === "line" && r.values.length > 1) { const f = r.values[0], l = r.values[r.values.length - 1]; box.innerHTML = DEMO_NOTE + esc(`${d.title}: from ${fmtv(f[yi])} in ${f[0]} to ${fmtv(l[yi])} in ${l[0]} (${l[yi] >= f[yi] ? "up" : "down"} ${Math.abs(Math.round((l[yi] - f[yi]) / (f[yi] || 1) * 100))}%).`); }
+    else box.innerHTML = DEMO_NOTE + esc(top ? `${d.title}: ${top[xi]} comes first with ${typeof top[yi] === "number" ? top[yi].toLocaleString("en-IN") : top[yi]}${r.values.length > 1 ? `, followed by ${r.values[1][xi]} (${typeof r.values[1][yi] === "number" ? r.values[1][yi].toLocaleString("en-IN") : r.values[1][yi]})` : ""}.` : "No rows.");
+    msg.innerHTML = DEMO_NOTE + "SQL prepared for this sample question. Add a free key to ask anything.";
+    return;
+  }
+  msg.innerHTML = '<span class="spinner"></span> Writing SQL…'; $("#ask").disabled = true;
+  try {
+    let out = await askSql(q), r;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        if (!isReadOnly(out.sql)) throw new Error("Query was not read-only.");
+        $("#answer").classList.remove("hidden"); $("#genSql").value = out.sql.trim();
+        r = showResult(out.sql, out.chart); break;
+      } catch (err) {
+        if (attempt === 1) throw err;
+        msg.innerHTML = '<span class="spinner"></span> Fixing the SQL…';
+        out = await askSql(q, out.sql, err.message);
+      }
+    }
+    lastSpec = out.chart; lastQuestion = q;
+    msg.textContent = `${out.title || "Done"} · ${r.values.length.toLocaleString("en-IN")} rows`;
+    await summarise(q, r);
+  } catch (e) { msg.textContent = ""; $("#answer").classList.remove("hidden"); $("#result").innerHTML = `<div class="note bad">${esc(e.message)}</div>`; }
+  finally { $("#ask").disabled = false; }
+};
+$("#rerun").onclick = () => {
+  try { if (!isReadOnly($("#genSql").value)) throw new Error("Only SELECT queries are allowed."); const r = showResult($("#genSql").value, lastSpec); summarise(lastQuestion, r); }
+  catch (e) { $("#result").innerHTML = `<div class="note bad">${esc(e.message)}</div>`; }
+};
+$("#dlRes").onclick = () => {
+  if (!lastResult) return;
+  const ws = XLSX.utils.aoa_to_sheet([lastResult.columns, ...lastResult.values]);
+  downloadBlob("result.csv", XLSX.utils.sheet_to_csv(ws), "text/csv");
+};
+
+// ---------- Data quality ----------
+function q1(sql) { const r = runQuery(sql); return r.values.length ? r.values[0][0] : null; }
+function runQa() {
+  const Q = c => `"${c.replace(/"/g, '""')}"`;
+  const issues = [], profile = [];
+  const dupGroups = q1(`SELECT COUNT(*) FROM (SELECT COUNT(*) c FROM data GROUP BY ${cols.map(Q).join(",")} HAVING c > 1)`);
+  const dupExtra = q1(`SELECT COALESCE(SUM(c - 1),0) FROM (SELECT COUNT(*) c FROM data GROUP BY ${cols.map(Q).join(",")} HAVING c > 1)`);
+  if (dupExtra > 0) issues.push({ sev: "high", col: "(all columns)", issue: `${dupExtra} duplicate row(s) in ${dupGroups} group(s)`, sql: `SELECT ${cols.map(Q).join(", ")}, COUNT(*) AS copies FROM data GROUP BY ${cols.map(Q).join(", ")} HAVING COUNT(*) > 1` });
+
+  cols.forEach(c => {
+    const t = types[c], qc = Q(c);
+    const nulls = q1(`SELECT COUNT(*) FROM data WHERE ${qc} IS NULL OR TRIM(CAST(${qc} AS TEXT)) = ''`);
+    const distinct = q1(`SELECT COUNT(DISTINCT ${qc}) FROM data`);
+    const mn = q1(`SELECT MIN(${qc}) FROM data`), mx = q1(`SELECT MAX(${qc}) FROM data`);
+    profile.push([c, t, rowCount - nulls, nulls, rowCount ? +(100 * nulls / rowCount).toFixed(1) : 0, distinct, mn, mx]);
+    if (nulls > 0) issues.push({ sev: nulls / rowCount > 0.2 ? "high" : "med", col: c, issue: `${nulls} missing value(s) (${(100 * nulls / rowCount).toFixed(1)}%)`, sql: `SELECT * FROM data WHERE ${qc} IS NULL OR TRIM(CAST(${qc} AS TEXT)) = ''` });
+    if (t === "TEXT") {
+      const sp = q1(`SELECT COUNT(*) FROM data WHERE ${qc} <> TRIM(${qc})`);
+      if (sp > 0) issues.push({ sev: "med", col: c, issue: `${sp} value(s) with leading/trailing spaces (they group separately in Power BI)`, sql: `SELECT ${qc}, '[' || ${qc} || ']' AS shown_with_brackets, COUNT(*) AS rows FROM data WHERE ${qc} <> TRIM(${qc}) GROUP BY 1` });
+      const caseDup = q1(`SELECT COUNT(*) FROM (SELECT LOWER(TRIM(${qc})) k FROM data WHERE ${qc} IS NOT NULL GROUP BY k HAVING COUNT(DISTINCT ${qc}) > 1)`);
+      if (caseDup > 0) issues.push({ sev: "med", col: c, issue: `${caseDup} value(s) written in more than one way (case or spaces differ)`, sql: `SELECT LOWER(TRIM(${qc})) AS normalised, GROUP_CONCAT(DISTINCT '[' || ${qc} || ']') AS variants FROM data GROUP BY 1 HAVING COUNT(DISTINCT ${qc}) > 1` });
+      if (looksLikeCode(c)) {
+        const lens = runQuery(`SELECT LENGTH(TRIM(${qc})) l, COUNT(*) n FROM data WHERE ${qc} IS NOT NULL GROUP BY l ORDER BY n DESC`).values;
+        if (lens.length > 1) {
+          const odd = lens.slice(1).reduce((a, x) => a + x[1], 0);
+          issues.push({ sev: "high", col: c, issue: `${odd} code(s) not ${lens[0][0]} characters long (possible typo or wrong code)`, sql: `SELECT ${qc}, LENGTH(TRIM(${qc})) AS len, COUNT(*) AS rows FROM data WHERE LENGTH(TRIM(${qc})) <> ${lens[0][0]} GROUP BY 1` });
+        }
+      } else {
+        const numText = q1(`SELECT COUNT(*) FROM data WHERE ${qc} IS NOT NULL AND TRIM(${qc}) GLOB '*[0-9]*' AND TRIM(${qc}) NOT GLOB '*[^0-9.-]*'`);
+        if (numText > 0 && numText < rowCount - nulls) issues.push({ sev: "low", col: c, issue: `Mixed column: ${numText} numeric-looking value(s) among text`, sql: `SELECT ${qc}, COUNT(*) FROM data WHERE TRIM(${qc}) NOT GLOB '*[^0-9.-]*' GROUP BY 1` });
+      }
+    } else {
+      const neg = q1(`SELECT COUNT(*) FROM data WHERE ${qc} < 0`);
+      if (neg > 0 && /(count|student|minute|usage|pct|percent|amount|qty|total|registered|active)/i.test(c)) issues.push({ sev: "high", col: c, issue: `${neg} negative value(s) where only positives make sense`, sql: `SELECT * FROM data WHERE ${qc} < 0` });
+      if (/(pct|percent|rate)/i.test(c)) {
+        const over = q1(`SELECT COUNT(*) FROM data WHERE ${qc} > 100`);
+        if (over > 0) issues.push({ sev: "high", col: c, issue: `${over} percentage value(s) above 100`, sql: `SELECT * FROM data WHERE ${qc} > 100` });
+      }
+      const pair = cols.find(o => /active/i.test(c) && /registered|enrolled|total/i.test(o));
+      if (pair && types[pair] !== "TEXT") {
+        const bad = q1(`SELECT COUNT(*) FROM data WHERE ${qc} > ${Q(pair)}`);
+        if (bad > 0) issues.push({ sev: "high", col: c, issue: `${bad} row(s) where ${c} is greater than ${pair}`, sql: `SELECT * FROM data WHERE ${qc} > ${Q(pair)}` });
+      }
+    }
+  });
+  const order = { high: 0, med: 1, low: 2 };
+  issues.sort((a, b) => order[a.sev] - order[b.sev]);
+  return { issues, profile };
+}
+
+$("#runQa").onclick = () => {
+  if (needData()) return;
+  qaReport = runQa();
+  const { issues, profile } = qaReport;
+  const label = { high: "High", med: "Medium", low: "Low" };
+  $("#qaIssues").innerHTML = issues.length === 0 ? '<div class="note ok">No issues found by the automatic checks.</div>' :
+    `<h2>${issues.length} issue(s) found</h2><div class="tablewrap"><table class="data"><thead><tr><th>Severity</th><th>Column</th><th>Issue</th><th></th></tr></thead><tbody>` +
+    issues.map((x, i) => `<tr><td><span class="pill ${x.sev}">${label[x.sev]}</span></td><td>${esc(x.col)}</td><td style="white-space:normal">${esc(x.issue)}</td><td><button class="btn small ghost" data-i="${i}">Show rows</button></td></tr>`).join("") + "</tbody></table></div>";
+  $$("#qaIssues [data-i]").forEach(b => b.onclick = () => {
+    $("#sql").value = issues[+b.dataset.i].sql; $$(".tab").find(t => t.dataset.panel === "pSql").click(); $("#runSql").click();
+  });
+  const pc = ["Column", "Type", "Filled", "Missing", "Missing %", "Distinct", "Min", "Max"];
+  $("#qaProfile").innerHTML = "<h2>Column profile</h2>"; const d = document.createElement("div"); $("#qaProfile").appendChild(d);
+  renderTable(d, pc, profile);
+  $("#explainQa").classList.toggle("hidden", !issues.length); $("#dlQa").classList.remove("hidden"); $("#qaExplain").classList.add("hidden");
+};
+
+$("#explainQa").onclick = async () => {
+  const box = $("#qaExplain"); box.classList.remove("hidden"); box.innerHTML = '<span class="spinner"></span> Explaining…';
+  const list = qaReport.issues.map(x => `- [${x.sev}] ${x.col}: ${x.issue}`).join("\n");
+  try {
+    box.textContent = (await Gemini.generate(`A data analyst is preparing this table for a Power BI dashboard. Columns: ${cols.join(", ")}.\nIssues found:\n${list}\n\nIn ${$("#lang").value}, explain in 4-6 short bullet points (plain text starting with "- ") which issues matter most for the dashboard numbers and how to fix each one (Power Query or SQL step). No markdown headings.`, { temperature: 0.3 })).trim();
+    box.style.whiteSpace = "pre-wrap";
+  } catch (e) { box.textContent = e.message; }
+};
+
+$("#dlQa").onclick = () => {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Severity", "Column", "Issue", "SQL to find rows"], ...qaReport.issues.map(x => [x.sev, x.col, x.issue, x.sql])]), "Issues");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Column", "Type", "Filled", "Missing", "Missing %", "Distinct", "Min", "Max"], ...qaReport.profile]), "Profile");
+  downloadBlob("data_quality_report.xlsx", XLSX.write(wb, { bookType: "xlsx", type: "array" }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+};
+</script>
+</body>
+</html>

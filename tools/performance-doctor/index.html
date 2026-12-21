@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Performance Doctor – fix slow Power BI reports</title>
+<meta name="description" content="Reads a Power BI Performance Analyzer export, ranks slow visuals, finds the measures behind them and why they are slow, suggests optimized DAX with a proof query, and compares before and after.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../lib/shared.css">
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../assets/icons/favicon.png">
+<meta name="theme-color" content="#0E6E66">
+<style>
+.bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--surface-2);min-width:160px}
+.bar span{display:block;height:100%}
+.legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px}
+pre.code{background:var(--surface-2);border-radius:8px;padding:10px 12px;overflow:auto;white-space:pre-wrap;margin:6px 0}
+.big{font-size:1.6rem;font-weight:700}
+details.m{border-bottom:1px solid var(--line);padding:8px 0}
+details.m summary{cursor:pointer}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar"><div>
+    <a class="back" href="../index.html">BI Copilot › All tools</a>
+    <h1>Performance Doctor</h1>
+    <p class="lede">Find out why a Power BI report is slow and fix it. Load a Performance Analyzer export: it ranks the slow visuals, shows where the time goes, finds the measures behind them and why they are slow, suggests faster DAX with a query that proves the numbers stay the same, and measures the improvement after the fix.</p>
+  </div></div>
+  <div id="settings"></div>
+
+  <section class="card">
+    <h2>1. Load the recording</h2>
+    <p class="small muted">Power BI Desktop → View → Performance analyzer → Start recording → Refresh visuals → Stop → Export. Optional: load the report's .pbip folder too, so the tool can read the DAX of each measure and check the model.</p>
+    <div class="row">
+      <div><label for="perf">Performance Analyzer export (.json)</label><br><input type="file" id="perf" accept=".json"></div>
+      <div><label for="pbip">Power BI project folder (optional)</label><br><input type="file" id="pbip" webkitdirectory directory multiple></div>
+      <button class="btn ghost small" id="sample">Try sample recording</button>
+    </div>
+    <div id="loadMsg" class="small muted" style="margin-top:8px">Nothing loaded yet.</div>
+  </section>
+
+  <section class="card hidden" id="work">
+    <div class="tabs" role="tablist">
+      <button class="tab" data-panel="pVis" aria-selected="true">1. Slow visuals</button>
+      <button class="tab" data-panel="pMeas" aria-selected="false">2. Why slow and fix</button>
+      <button class="tab" data-panel="pModel" aria-selected="false">3. Model checks</button>
+      <button class="tab" data-panel="pCompare" aria-selected="false">4. Before vs after</button>
+    </div>
+    <div id="pVis"></div>
+    <div id="pMeas" class="hidden"></div>
+    <div id="pModel" class="hidden"></div>
+    <div id="pCompare" class="hidden">
+      <p class="small muted">After applying the fixes, record again on the same page and load the new export here.</p>
+      <div class="row"><input type="file" id="perf2" accept=".json" aria-label="After export"><button class="btn ghost small" id="sample2">Use sample "after" recording</button></div>
+      <div id="cmp" style="margin-top:12px"></div>
+    </div>
+  </section>
+  <footer class="foot">Built by Divyansh Sharma. Timing analysis runs in your browser. Only measure DAX is sent to the AI for fixes, never data.</footer>
+</div>
+<script src="../../lib/shared.js"></script>
+<script src="../../lib/pbip.js"></script>
+<script src="../../lib/pbip-audit.js"></script>
+<script src="../../lib/daxfmt.js"></script>
+<script src="../dashboard-doc-qa/sample-project.js"></script>
+<script src="sample-perf.js"></script>
+<script>
+mountSettings($("#settings")); setTabs($("#work"));
+const SAMPLE_FIX = {
+  "Active Schools": { why: ["FILTER(Fact_Usage, …) walks every row of the fact table before counting.", "A simple column condition lets the storage engine do the filtering much faster."], optimized: "CALCULATE(DISTINCTCOUNT(Fact_Usage[school_code]), KEEPFILTERS(Fact_Usage[active_students] > 0))", sameResult: "yes - KEEPFILTERS keeps the existing filters, exactly like FILTER over the table did." },
+  "Low Attendance Schools": { why: ["CALCULATE(AVERAGE(...)) runs once per school inside FILTER, with a context transition each time.", "Calculating every school's average once in a variable and filtering that small table avoids repeating the work."], optimized: "VAR SchoolAvg = ADDCOLUMNS(VALUES(Fact_Usage[school_code]), \"@avg\", CALCULATE(AVERAGE(Fact_Usage[attendance_pct])))\nRETURN COUNTROWS(FILTER(SchoolAvg, [@avg] < 70))", sameResult: "yes - same schools and same 70% threshold." }
+};
+let IS_SAMPLE = false;
+let VIS = [], MODEL = null, REPORT = null, BEFORE_TOTAL = 0, FIXES = Store.get("perf_fixes", {});
+const COLORS = { dax: "#C2410C", render: "#3A6EA5", other: "#94A3B8" };
+
+// ---------- Parse Performance Analyzer export ----------
+function parsePerf(json) {
+  const ev = json.events || json; if (!Array.isArray(ev)) throw new Error("This does not look like a Performance Analyzer export.");
+  const ms = e => e.start && e.end ? Math.max(0, new Date(e.end) - new Date(e.start)) : 0;
+  const kids = {}; ev.forEach(e => { if (e.parentId) (kids[e.parentId] = kids[e.parentId] || []).push(e); });
+  const desc = id => { const out = []; const st = [...(kids[id] || [])]; while (st.length) { const x = st.pop(); out.push(x); (kids[x.id] || []).forEach(k => st.push(k)); } return out; };
+  const life = ev.filter(e => /Visual Container Lifecycle/i.test(e.name));
+  let vis;
+  if (life.length) {
+    vis = life.map(v => {
+      const d = desc(v.id), total = ms(v);
+      const dax = d.filter(x => /Execute DAX Query|Execute Direct Query/i.test(x.name)).reduce((a, x) => a + ms(x), 0);
+      const render = d.filter(x => /^Render/i.test(x.name)).reduce((a, x) => a + ms(x), 0);
+      const query = d.map(x => x.metrics && x.metrics.QueryText).filter(Boolean).join("\n");
+      const m = v.metrics || {};
+      return { title: m.visualTitle || m.visualType || "Visual", type: m.visualType || "", id: m.visualId || v.id, total, dax, render, other: Math.max(0, total - dax - render), query };
+    });
+  } else {
+    vis = ev.filter(e => e.metrics && e.metrics.QueryText).map((e, i) => ({ title: `Query ${i + 1}`, type: "", id: e.id, total: ms(e), dax: ms(e), render: 0, other: 0, query: e.metrics.QueryText }));
+  }
+  const byKey = {}; vis.forEach(v => { const k = v.id + "|" + v.title; if (!byKey[k] || v.total > byKey[k].total) byKey[k] = v; });
+  return Object.values(byKey).sort((a, b) => b.total - a.total);
+}
+function measuresIn(query) {
+  const names = new Set(); let m; const re = /(?:'(?:[^']|'')+'|[A-Za-z_]\w*)?\[([^\]]+)\]/g;
+  while ((m = re.exec(query || ""))) names.add(m[1]);
+  return [...names];
+}
+const sev = v => v.total >= 3000 || v.dax >= 1500 ? "high" : v.total >= 1000 || v.dax >= 500 ? "med" : "ok";
+const fmtMs = n => n >= 1000 ? (n / 1000).toFixed(2) + " s" : Math.round(n) + " ms";
+
+function loadPerf(json, label) {
+  try { VIS = parsePerf(json); } catch (e) { $("#loadMsg").textContent = e.message; return; }
+  BEFORE_TOTAL = VIS.reduce((a, v) => a + v.total, 0);
+  $("#loadMsg").textContent = `${label}: ${VIS.length} visuals recorded.` + (MODEL ? ` Model loaded: ${MODEL.measures.length} measures.` : " Load the .pbip folder too to see each measure's DAX.");
+  $("#work").classList.remove("hidden"); renderAll();
+}
+$("#perf").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { loadPerf(JSON.parse((await f.text()).replace(/^﻿/, "")), f.name); } catch (err) { $("#loadMsg").textContent = "Could not read the file: " + err.message; } };
+$("#pbip").onchange = async e => { try { const r = PBIP.parse(await PBIP.readFileList(e.target.files)); MODEL = r.model; REPORT = r.report; $("#loadMsg").textContent += ` Model loaded: ${MODEL.measures.length} measures.`; if (VIS.length) renderAll(); } catch (err) { $("#loadMsg").textContent = err.message; } };
+$("#sample").onclick = () => { IS_SAMPLE = true; const r = PBIP.parse(Object.entries(SAMPLE_PBIP).map(([p, t]) => ({ path: "/" + p, text: t }))); MODEL = r.model; REPORT = r.report; loadPerf(SAMPLE_PERF_BEFORE, "Sample recording (School Usage report)"); };
+
+function renderAll() { renderVisuals(); renderMeasures(); renderModel(); }
+
+function renderVisuals() {
+  const max = Math.max(...VIS.map(v => v.total), 1), slow = VIS.filter(v => sev(v) !== "ok");
+  const worst = VIS[0];
+  let tip = "";
+  if (worst) tip = worst.dax >= worst.render && worst.dax >= worst.other ? `Most of the time in "${worst.title}" is the DAX query, so the measure behind it is the place to fix (see tab 2).`
+    : worst.render >= worst.other ? `"${worst.title}" spends most time drawing. Reduce data points (top N, fewer categories) or replace a heavy custom visual.`
+    : `"${worst.title}" spends most time in "Other": it is waiting for other visuals. Fewer visuals on the page will help.`;
+  $("#pVis").innerHTML = `<div class="row" style="gap:24px"><div><span class="small muted">Visuals recorded</span><div class="big">${VIS.length}</div></div><div><span class="small muted">Slow visuals</span><div class="big">${slow.length}</div></div><div><span class="small muted">Slowest</span><div class="big">${worst ? fmtMs(worst.total) : "-"}</div></div></div>
+    <div class="note info">${esc(tip)}</div>
+    <p class="small legend" style="margin-top:12px">Time split:<span style="background:${COLORS.dax}"></span>DAX query<span style="background:${COLORS.render}"></span>Visual display<span style="background:${COLORS.other}"></span>Other (waiting)</p>
+    <div class="tablewrap"><table class="data"><thead><tr><th></th><th>Visual</th><th>Type</th><th>Total</th><th>DAX</th><th>Display</th><th>Other</th><th>Where the time goes</th></tr></thead><tbody>
+    ${VIS.map(v => { const s = sev(v); return `<tr><td>${s === "ok" ? '<span class="pill ok">OK</span>' : `<span class="pill ${s}">${s === "high" ? "Slow" : "Watch"}</span>`}</td><td>${esc(v.title)}</td><td>${esc(v.type)}</td><td class="num">${fmtMs(v.total)}</td><td class="num">${fmtMs(v.dax)}</td><td class="num">${fmtMs(v.render)}</td><td class="num">${fmtMs(v.other)}</td>
+      <td><div class="bar" style="width:${Math.max(8, v.total / max * 100)}%">${["dax", "render", "other"].map(k => `<span style="width:${v.total ? v[k] / v.total * 100 : 0}%;background:${COLORS[k]}"></span>`).join("")}</div></td></tr>`; }).join("")}</tbody></table></div>`;
+}
+
+function renderMeasures() {
+  const tables = new Set((MODEL ? MODEL.tables : []).map(t => t.name.toLowerCase()));
+  const rows = {};
+  VIS.forEach(v => measuresIn(v.query).forEach(n => {
+    const m = MODEL && MODEL.measures.find(x => x.name.toLowerCase() === n.toLowerCase());
+    if (MODEL && !m) return;
+    (rows[n] = rows[n] || { name: n, m, dax: 0, visuals: [] }); rows[n].dax += v.dax; rows[n].visuals.push(v.title);
+  }));
+  const list = Object.values(rows).sort((a, b) => b.dax - a.dax);
+  if (!list.length) { $("#pMeas").innerHTML = '<p class="muted">No measures found in the recorded queries.</p>'; return; }
+  $("#pMeas").innerHTML = `<p class="small muted">Measures used by the recorded visuals, ordered by DAX time. ${MODEL ? "" : "Load the .pbip folder to see their DAX and get fixes."}</p>` + list.map((r, i) => {
+    const hits = r.m ? PbipAudit.daxIssues(r.m, tables) : [];
+    const fix = r.m && FIXES[r.m.name + "|" + r.m.expression.length];
+    return `<details class="m" ${i === 0 ? "open" : ""}><summary><b>${esc(r.name)}</b> <span class="muted small">${fmtMs(r.dax)} DAX · on ${r.visuals.map(esc).join(", ")}</span> ${hits.length ? `<span class="pill high">${hits.length} issue(s)</span>` : ""}</summary>
+      ${r.m ? `<pre class="code">${esc(formatDax(r.m.expression))}</pre>` : ""}
+      ${hits.map(h => `<div class="note ${h.sev === "high" ? "bad" : "warn"} small">${esc(h.msg)}</div>`).join("")}
+      ${r.m ? `<div class="row" style="margin-top:8px"><button class="btn small" data-fix="${esc(r.m.name)}">${fix ? "Fix again with AI" : "Fix with AI"}</button><span class="small muted" data-fixmsg="${esc(r.m.name)}"></span></div><div data-fixout="${esc(r.m.name)}">${fix ? fixHtml(r.m, fix) : ""}</div>` : ""}
+    </details>`;
+  }).join("");
+  $$("[data-fix]").forEach(b => b.onclick = () => fixMeasure(b.dataset.fix));
+  wireCopy();
+}
+function verifyQuery(oldDax, newDax) {
+  const ind = s => s.split("\n").join("\n        ");
+  return `// Run in DAX query view or DAX Studio. Difference should be 0.\nEVALUATE\nROW(\n    "Original", (\n        ${ind(oldDax)}\n    ),\n    "Optimized", (\n        ${ind(newDax)}\n    ),\n    "Difference", (\n        ${ind(oldDax)}\n    ) - (\n        ${ind(newDax)}\n    )\n)`;
+}
+function fixHtml(m, f) {
+  const id = "fx" + Math.abs([...m.name].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7));
+  return `<h2 style="margin-top:10px">Why it is slow</h2><ul>${(f.why || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+    <h2>Faster version</h2><pre class="code" id="${id}">${esc(m.name + " =\n" + formatDax(f.optimized))}</pre><button class="btn small ghost" data-copy="${id}">Copy</button>
+    <div class="note ${/^yes/i.test(f.sameResult || "") ? "ok" : "warn"} small">${esc(f.sameResult || "")}</div>
+    <h2>Prove the numbers stay the same</h2><pre class="code" id="${id}v">${esc(verifyQuery(formatDax(m.expression), formatDax(f.optimized)))}</pre><button class="btn small ghost" data-copy="${id}v">Copy</button>
+    <p class="small muted">Next: replace the measure in Power BI, record again and load the new export in tab 4.</p>`;
+}
+function wireCopy() { $$("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText($("#" + b.dataset.copy).textContent); b.textContent = "Copied"; } catch (e) { b.textContent = "Select and copy"; } }); }
+async function fixMeasure(name) {
+  const m = MODEL.measures.find(x => x.name === name), msg = $(`[data-fixmsg="${CSS.escape(name)}"]`);
+  if (!Gemini.hasKey()) {
+    if (IS_SAMPLE && SAMPLE_FIX[name]) { $(`[data-fixout="${CSS.escape(name)}"]`).innerHTML = DEMO_NOTE + fixHtml(m, SAMPLE_FIX[name]); wireCopy(); msg.textContent = ""; return; }
+    msg.innerHTML = 'AI is off. <a href="#" onclick="openSettings();return false">Add your free key</a> to get a fix.'; return;
+  }
+  msg.innerHTML = '<span class="spinner"></span> Diagnosing…';
+  const tables = new Set(MODEL.tables.map(t => t.name.toLowerCase()));
+  const hits = PbipAudit.daxIssues(m, tables).map(h => "- " + h.msg).join("\n");
+  const ctx = MODEL.tables.filter(t => !/^(LocalDateTable_|DateTableTemplate_)/.test(t.name)).map(t => `'${t.name}': ${t.columns.map(c => c.name).join(", ")}`).join("\n") + "\nRelationships: " + MODEL.relationships.map(r => `${r.from.table}[${r.from.column}] -> ${r.to.table}[${r.to.column}]${r.bothDirections ? " (both)" : ""}`).join("; ");
+  const deps = m.deps.map(d => { const x = MODEL.measures.find(y => y.name === d); return x ? `[${d}] = ${x.expression}` : ""; }).join("\n");
+  const vis = VIS.filter(v => measuresIn(v.query).some(n => n.toLowerCase() === name.toLowerCase())).map(v => `${v.title}: total ${v.total} ms, DAX ${v.dax} ms`).join("; ");
+  try {
+    const f = await Gemini.generate(`You are a Power BI performance expert. This measure is slow in a report (${vis}). Find why and rewrite it to be faster while returning exactly the same result in every filter context.
+Model:\n${ctx}
+Measure [${m.name}]:\n${m.expression}
+${deps ? "It references:\n" + deps : ""}
+Rule checker findings:\n${hits || "none"}
+Return JSON: {"why": ["specific reasons it is slow, 1 line each"], "optimized": "full optimized DAX expression only", "sameResult": "yes | check - one sentence on any case where results could differ"}`, { json: true, temperature: 0.2 });
+    FIXES[m.name + "|" + m.expression.length] = f; Store.set("perf_fixes", FIXES);
+    $(`[data-fixout="${CSS.escape(name)}"]`).innerHTML = fixHtml(m, f); wireCopy(); msg.textContent = "";
+  } catch (e) { msg.textContent = e.message; }
+}
+
+function renderModel() {
+  if (!MODEL) { $("#pModel").innerHTML = '<p class="muted">Load the .pbip folder to check the model for performance problems (Auto date/time, bi-directional relationships, calculated columns, unused columns, heavy pages).</p>'; return; }
+  const a = PbipAudit.run(MODEL, REPORT || { pages: [] }).filter(x => x.perf);
+  $("#pModel").innerHTML = a.length ? `<div class="tablewrap"><table class="data"><thead><tr><th>Severity</th><th>Object</th><th>Problem</th><th>Fix</th></tr></thead><tbody>${a.map(x => `<tr><td><span class="pill ${x.sev}">${x.sev === "high" ? "High" : x.sev === "med" ? "Medium" : "Low"}</span></td><td>${esc(x.object)}</td><td style="white-space:normal;min-width:240px">${esc(x.issue)}</td><td style="white-space:normal;min-width:240px">${esc(x.fix)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="note ok">No model-level performance problems found.</div>';
+}
+
+// ---------- Before vs after ----------
+function compare(after) {
+  const A = parsePerf(after), map = new Map(A.map(v => [v.title, v]));
+  const rows = VIS.map(b => ({ b, a: map.get(b.title) })).filter(r => r.a);
+  const tb = rows.reduce((s, r) => s + r.b.total, 0), ta = rows.reduce((s, r) => s + r.a.total, 0);
+  const slowB = VIS.reduce((m, v) => Math.max(m, v.total), 0), slowA = A.reduce((m, v) => Math.max(m, v.total), 0);
+  const pctf = (b, a) => b ? Math.round((b - a) / b * 100) : 0;
+  const summary = `Total visual time ${fmtMs(tb)} → ${fmtMs(ta)} (${pctf(tb, ta)}% faster). Slowest visual ${fmtMs(slowB)} → ${fmtMs(slowA)}.`;
+  $("#cmp").innerHTML = `<div class="note ok"><b>${esc(summary)}</b></div>
+    <div class="tablewrap" style="margin-top:10px"><table class="data"><thead><tr><th>Visual</th><th>Before</th><th>After</th><th>Change</th></tr></thead><tbody>
+    ${rows.map(r => { const p = pctf(r.b.total, r.a.total); return `<tr><td>${esc(r.b.title)}</td><td class="num">${fmtMs(r.b.total)}</td><td class="num">${fmtMs(r.a.total)}</td><td class="num"><span class="pill ${p >= 20 ? "ok" : p <= -10 ? "high" : "low"}">${p >= 0 ? p + "% faster" : -p + "% slower"}</span></td></tr>`; }).join("")}</tbody></table></div>
+    <div class="row" style="margin-top:10px"><button class="btn small ghost" id="dlRep">Download before/after report (.html)</button></div>`;
+  $("#dlRep").onclick = () => downloadBlob("performance_before_after.html", `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Performance before and after</title><style>body{font-family:Calibri,Segoe UI,sans-serif;max-width:860px;margin:24px auto;padding:0 16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccd;padding:6px 8px;text-align:left}th{background:#eef2f5}</style></head><body><h1>Report performance: before and after</h1><p><b>${esc(summary)}</b></p><table><tr><th>Visual</th><th>Before</th><th>After</th><th>Change</th></tr>${rows.map(r => `<tr><td>${esc(r.b.title)}</td><td>${fmtMs(r.b.total)}</td><td>${fmtMs(r.a.total)}</td><td>${pctf(r.b.total, r.a.total)}%</td></tr>`).join("")}</table><p style="color:#667">Generated with Performance Doctor on ${new Date().toLocaleDateString("en-IN")}.</p></body></html>`, "text/html");
+}
+$("#perf2").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { compare(JSON.parse((await f.text()).replace(/^﻿/, ""))); } catch (err) { $("#cmp").innerHTML = `<div class="note bad">${esc(err.message)}</div>`; } };
+$("#sample2").onclick = () => compare(SAMPLE_PERF_AFTER);
+
+// Open with the sample recording.
+$("#sample").click();
+</script>
+</body>
+</html>

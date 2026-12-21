@@ -1,0 +1,21 @@
+{
+  "name": "BI Copilot – Divyansh Sharma",
+  "short_name": "BI Copilot",
+  "description": "AI tools for Power BI and data work: dashboard designer, Text-to-SQL, documentation and QA, performance, DAX and report narration.",
+  "start_url": "./tools/index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0B3B37",
+  "theme_color": "#0E6E66",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "AI Dashboard Designer", "url": "./tools/dashboard-designer/index.html" },
+    { "name": "Ask Your Data", "url": "./tools/ask-your-data/index.html" },
+    { "name": "Dashboard Doc & QA Studio", "url": "./tools/dashboard-doc-qa/index.html" },
+    { "name": "Performance Doctor", "url": "./tools/performance-doctor/index.html" }
+  ]
+}

@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Divyansh Sharma · Data Analyst · SQL, Analytics, AI</title>
+<meta name="description" content="Divyansh Sharma, Data Analyst (SQL, Snowflake, analytics, BI) growing toward data engineering, and builder of BI Copilot, six AI tools for analytics work.">
+<meta property="og:title" content="Divyansh Sharma · Data Analyst · Power BI, SQL, AI">
+<meta property="og:description" content="Power BI dashboards and BI Copilot, six AI tools for Power BI and data work.">
+<meta property="og:image" content="assets/profile-square.jpg">
+<meta name="theme-color" content="#0E6E66">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icons/favicon.png">
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="lib/shared.css">
+<style>
+:root{--hero-a:#0B3B37;--hero-b:#0E6E66;--gold:#F2B451}
+body{overflow-x:hidden}
+.nav{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.nav .in{max-width:1120px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:16px}
+.nav .brand{font-weight:800;text-decoration:none;color:var(--ink);display:flex;align-items:center;gap:8px}
+.nav .brand img{width:26px;height:26px}
+.nav .links{margin-left:auto;display:flex;gap:16px;flex-wrap:wrap}
+.nav .links a{color:var(--muted);text-decoration:none;font-weight:600;font-size:.94rem}
+.nav .links a:hover{color:var(--ink)}
+#themeBtn{background:none;border:1px solid var(--line);border-radius:999px;color:var(--ink);padding:4px 10px;cursor:pointer;font:inherit}
+@media (max-width:720px){.nav .links a.opt{display:none}}
+
+.hero{position:relative;overflow:hidden;background:radial-gradient(1200px 500px at 85% -10%,rgba(242,180,81,.18),transparent 60%),linear-gradient(135deg,var(--hero-a),var(--hero-b));color:#F3FAF8}
+.hero .in{max-width:1120px;margin:0 auto;padding:56px 16px 48px;display:grid;grid-template-columns:1.35fr .65fr;gap:40px;align-items:center}
+@media (max-width:860px){.hero .in{grid-template-columns:1fr;text-align:left}.hero .photo{order:-1;max-width:190px;justify-self:start}.photo .badge{position:static;display:inline-block;margin-top:10px;box-shadow:none}}
+.hero .kicker{display:inline-block;font-size:.82rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);padding:4px 12px;border-radius:999px}
+.hero h1{font-size:clamp(2.2rem,5vw,3.4rem);line-height:1.05;margin:14px 0 10px;letter-spacing:-.02em;color:#fff}
+.hero h1 span{color:var(--gold)}
+.hero p.lead{font-size:1.15rem;color:#D3ECE8;max-width:56ch;margin:0 0 22px}
+.hero .cta{display:flex;gap:10px;flex-wrap:wrap}
+.hero .btn{background:#fff;color:var(--hero-a);border-color:#fff}
+.hero .btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.55)}
+.photo{position:relative;justify-self:center;width:100%;max-width:300px}
+.photo img{width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;border-radius:22px;display:block;box-shadow:0 20px 40px rgba(0,0,0,.35)}
+.photo .badge{position:absolute;left:-14px;bottom:18px;background:#fff;color:#14212B;border-radius:12px;padding:8px 12px;font-weight:700;font-size:.86rem;box-shadow:0 8px 20px rgba(0,0,0,.25)}
+.photo .badge small{display:block;font-weight:600;color:#5A6B78}
+.stats{max-width:1120px;margin:-28px auto 0;padding:0 16px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px;position:relative;z-index:2}
+@media (max-width:720px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 6px 18px rgba(0,0,0,.06)}
+.stat b{display:block;font-size:2rem;font-weight:800;color:var(--accent);line-height:1}
+.stat span{color:var(--muted);font-size:.9rem}
+
+main{max-width:1120px;margin:0 auto;padding:0 16px 40px}
+section.block{margin:64px 0}
+.eyebrow{color:var(--accent);font-weight:800;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase}
+section.block h2{font-size:clamp(1.6rem,3vw,2.1rem);margin:6px 0 8px;letter-spacing:-.01em}
+section.block p.sub{color:var(--muted);max-width:68ch;margin:0 0 22px;font-size:1.05rem}
+
+.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+.tool{background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;transition:transform .2s ease,box-shadow .2s ease}
+.tool:hover{transform:translateY(-4px);box-shadow:0 14px 30px rgba(0,0,0,.12)}
+.tools>*{min-width:0}
+.tool .shot{aspect-ratio:16/9;overflow:hidden;width:100%;background:var(--surface-2);border-bottom:1px solid var(--line)}
+.tool .shot img{width:100%;max-width:100%;height:100%;object-fit:cover;object-position:top left;display:block}
+.tool .body{padding:16px;display:flex;flex-direction:column;flex:1}
+.tool .num{font-family:var(--mono);font-size:.78rem;color:var(--accent);font-weight:600}
+.tool h3{margin:2px 0 6px;font-size:1.2rem}
+.tool p{margin:0 0 12px;color:var(--muted);flex:1}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tags span{font-size:.76rem;font-weight:600;background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:2px 9px}
+
+.flow{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;counter-reset:step}
+@media (max-width:820px){.flow{grid-template-columns:1fr}}
+.flow div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;position:relative}
+.flow div::before{counter-increment:step;content:counter(step);position:absolute;top:-14px;left:16px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:800}
+.flow b{display:block;margin:6px 0 4px;font-size:1.05rem}
+.flow span{color:var(--muted)}
+
+.get{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media (max-width:820px){.get{grid-template-columns:1fr}}
+.get div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:8px}
+.get .ic{font-size:1.6rem}
+.get b{font-size:1.08rem}
+.get span{color:var(--muted);flex:1}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips span{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-weight:600;font-size:.92rem}
+.skillgroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
+.skillgroups h3{font-size:.95rem;margin:0 0 8px;color:var(--muted)}
+
+.timeline{position:relative;padding-left:26px}
+.timeline::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:var(--line)}
+.job{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.job::before{content:"";position:absolute;left:-24px;top:20px;width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.job .top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.job b{font-size:1.05rem}
+.job .when{color:var(--muted);font-weight:600;font-size:.9rem}
+.job p{margin:4px 0 0;color:var(--muted)}
+
+.cert{display:flex;gap:14px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
+.cert .seal{width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,#0078D4,#50E6FF);display:grid;place-items:center;color:#fff;font-weight:800;flex:none}
+.contact{background:linear-gradient(135deg,var(--hero-a),var(--hero-b));color:#F3FAF8;border-radius:20px;padding:34px 24px;text-align:center}
+.contact h2{color:#fff}
+.contact p{color:#D3ECE8}
+.contact .btn{background:#fff;color:var(--hero-a);border-color:#fff}
+.contact .btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.55)}
+
+.reveal{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s ease}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}.tool{transition:none}}
+
+html{overflow-x:clip}
+img{max-width:100%}
+.about{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:820px){.about{grid-template-columns:1fr}}
+.about p{margin:0 0 12px;font-size:1.05rem;line-height:1.6}
+.jobcard{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-bottom:14px;position:relative}
+.jobcard::before{content:"";position:absolute;left:-25px;top:24px;width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.jobcard .top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+.jobcard h3{margin:0;font-size:1.15rem}
+.jobcard .co{color:var(--accent);font-weight:700}
+.jobcard .meta{color:var(--muted);font-size:.9rem;font-weight:600}
+.jobcard .dom{display:inline-block;margin:6px 0;font-size:.78rem;font-weight:700;background:var(--surface-2);border-radius:999px;padding:2px 10px}
+.jobcard ul{margin:8px 0 10px;padding-left:20px}
+.jobcard li{margin:4px 0}
+.certs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.certs .c{display:flex;gap:12px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px}
+.certs .seal{width:46px;height:46px;border-radius:12px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:800;font-size:.85rem;flex:none}
+.edu{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.edu div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px}
+.edu span{color:var(--muted);font-size:.92rem;display:block}
+.hero::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.06) 1px,transparent 1px);background-size:44px 44px;-webkit-mask-image:radial-gradient(ellipse at 30% 40%,#000 20%,transparent 75%);mask-image:radial-gradient(ellipse at 30% 40%,#000 20%,transparent 75%);pointer-events:none}
+.hero .in{position:relative}
+.stack{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}
+.stack span{font-size:.82rem;font-weight:700;color:#E6F5F2;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:4px 10px}
+.featured{display:inline-flex;gap:8px;align-items:center;font-size:.8rem;font-weight:800;color:var(--gold);letter-spacing:.06em;text-transform:uppercase}
+</style>
+</head>
+<body>
+
+
+<header class="hero" id="top"><div class="in">
+  <div>
+    <span class="kicker" id="kicker"></span>
+    <h1><span id="h1a" style="color:#fff"></span><br><span id="h1b"></span></h1>
+    <p class="lead" id="lead"></p>
+    <div class="stack" aria-label="Core stack"><span>SQL</span><span>Snowflake</span><span>Python</span><span>Databricks</span><span>Microsoft Fabric</span><span>Power BI</span><span>AI / LLMs</span></div>
+    <div class="cta">
+      <a class="btn" href="#experience">See my work</a>
+      <a class="btn ghost" href="tools/index.html">Try my AI tools</a>
+      <a class="btn ghost" id="liTop" href="#" target="_blank" rel="noopener">LinkedIn</a>
+    </div>
+  </div>
+  <div class="photo"><img src="assets/profile.jpg" alt="Divyansh Sharma" width="480" height="600"><div class="badge" id="locBadge"></div></div>
+</div></header>
+
+<div class="stats" id="stats"></div>
+
+<main>
+  <section class="block" id="toolkit">
+    <div class="eyebrow">Projects</div>
+    <h2>BI Copilot: six AI tools for analytics work</h2>
+    <p class="sub">Each tool opens with sample data, so you can see it working in seconds. Files are read in your browser; only column names, DAX formulas or calculated summaries ever go to the AI.</p>
+    <div class="tools">
+      <article class="tool reveal"><div class="shot"><img src="assets/shots/designer.jpg" alt="AI Dashboard Designer preview" loading="lazy"></div><div class="body"><span class="num">01</span><h3>AI Dashboard Designer</h3><p>Describe the dashboard; AI picks the visuals, lays them out on a Power BI canvas, previews them live and exports a ready Power BI page, theme and wireframe.</p><div class="tags"><span>PBIR export</span><span>Visual design</span><span>Themes</span></div><a class="btn small" href="tools/dashboard-designer/index.html">Open tool →</a></div></article>
+      <article class="tool reveal"><div class="shot"><img src="assets/shots/ask.jpg" alt="Ask Your Data preview" loading="lazy"></div><div class="body"><span class="num">02</span><h3>Ask Your Data</h3><p>Ask a CSV or Excel file questions in English or Hindi. AI writes the SQL, it runs in your browser, and you get a table, chart and summary, plus automatic data-quality checks.</p><div class="tags"><span>Text-to-SQL</span><span>SQLite</span><span>Data quality</span></div><a class="btn small" href="tools/ask-your-data/index.html">Open tool →</a></div></article>
+      <article class="tool reveal"><div class="shot"><img src="assets/shots/docqa.jpg" alt="Dashboard Doc and QA Studio preview" loading="lazy"></div><div class="body"><span class="num">03</span><h3>Dashboard Doc & QA Studio</h3><p>Reads a Power BI project: model audit, unused measures, English + Hinglish documentation, a KPI-by-KPI Excel validation pack and an "Ask about this dashboard" assistant.</p><div class="tags"><span>TMDL / PBIR</span><span>UAT</span><span>Docs</span></div><a class="btn small" href="tools/dashboard-doc-qa/index.html">Open tool →</a></div></article>
+      <article class="tool reveal"><div class="shot"><img src="assets/shots/perf.jpg" alt="Performance Doctor preview" loading="lazy"></div><div class="body"><span class="num">04</span><h3>Performance Doctor</h3><p>Reads a Performance Analyzer recording, ranks slow visuals, explains why the measures behind them are slow, suggests faster DAX with a proof query and measures the gain.</p><div class="tags"><span>Performance</span><span>DAX</span><span>Before / after</span></div><a class="btn small" href="tools/performance-doctor/index.html">Open tool →</a></div></article>
+      <article class="tool reveal"><div class="shot"><img src="assets/shots/dax.jpg" alt="DAX Copilot preview" loading="lazy"></div><div class="body"><span class="num">05</span><h3>DAX Copilot</h3><p>Formats and checks measures, explains them in plain English or Hindi, rewrites them faster with a query that proves the numbers match, and writes new ones from a description.</p><div class="tags"><span>DAX</span><span>Optimize</span><span>Explain</span></div><a class="btn small" href="tools/dax-copilot/index.html">Open tool →</a></div></article>
+      <article class="tool reveal"><div class="shot"><img src="assets/shots/narrator.jpg" alt="Report Narrator preview" loading="lazy"></div><div class="body"><span class="num">06</span><h3>Report Narrator</h3><p>Compares this period with the last, finds the biggest risers and fallers, and writes the update as an executive summary, email or WhatsApp message in three languages.</p><div class="tags"><span>Insights</span><span>Storytelling</span><span>Bilingual</span></div><a class="btn small" href="tools/report-narrator/index.html">Open tool →</a></div></article>
+    </div>
+  </section>
+
+  <section class="block" id="about">
+    <div class="eyebrow">About</div>
+    <h2>Analytics end to end, from raw data to the decision</h2>
+    <div class="about" id="aboutBody"></div>
+  </section>
+
+  <section class="block" id="experience">
+    <div class="eyebrow">Experience</div>
+    <h2>Where I've worked</h2>
+    <div class="timeline" id="jobs"></div>
+  </section>
+
+  
+
+  <section class="block">
+    <div class="eyebrow">How I work with AI</div>
+    <h2>AI removes the slow parts. I own the numbers.</h2>
+    <p class="sub">Every AI output in these tools is checked: SQL you can read and re-run, DAX with a proof query, Excel cross-checks for each KPI.</p>
+    <div class="flow">
+      <div class="reveal"><b>Design faster</b><span>From a requirement to a laid-out Power BI page with the right visual for each field.</span></div>
+      <div class="reveal"><b>Validate before users see it</b><span>Measure-by-measure Excel checks, data-quality scans and model audits catch errors early.</span></div>
+      <div class="reveal"><b>Explain it in their language</b><span>KPI documentation and summaries in English and Hinglish for officials and field teams.</span></div>
+    </div>
+  </section>
+
+  <section class="block" id="get">
+    <div class="eyebrow">Use it anywhere</div>
+    <h2>Website, app or Windows program</h2>
+    <p class="sub">The same tools, three ways. Works on any laptop; most features work offline. AI features need internet and a free Gemini key.</p>
+    <div class="get">
+      <div class="reveal"><span class="ic">🌐</span><b>In the browser</b><span>Open this site on any computer or phone. Nothing to install.</span><a class="btn small ghost" href="#toolkit">Open the tools</a></div>
+      <div class="reveal"><span class="ic">📲</span><b>Install as an app</b><span>One click in Chrome, Edge or Brave adds BI Copilot to your desktop or phone, with its own icon and window.</span><button class="btn small ghost" id="installBtn">Install app</button><span class="small muted" id="installMsg"></span></div>
+      <div class="reveal"><span class="ic">🪟</span><b>Windows program (.exe)</b><span>One small file, no installation. Double-click BI Copilot.exe and the tools open in their own window. Works offline (except AI).</span><a class="btn small ghost" id="exeLink" href="download/BI-Copilot.exe" download>Download for Windows (.exe)</a></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="eyebrow">Skills</div>
+    <h2>What I work with</h2>
+    <div class="skillgroups" id="skills"></div>
+  </section>
+
+  <section class="block">
+    <div class="eyebrow">Certifications</div>
+    <h2>Certifications</h2>
+    <div class="certs" id="certs"></div>
+  </section>
+
+  <section class="block">
+    <div class="eyebrow">Education</div>
+    <h2>Education</h2>
+    <div class="edu" id="edu"></div>
+  </section>
+
+  <section class="block" id="contact">
+    <div class="contact reveal">
+      <h2>Let's talk data</h2>
+      <p>Happy to talk about data analyst, analytics and data engineering work.</p>
+      <div class="row" style="justify-content:center">
+        <a class="btn" id="mailBtn" href="#"></a>
+        <a class="btn ghost" id="liBtn" href="#" target="_blank" rel="noopener">LinkedIn</a>
+        <a class="btn ghost" id="gh" href="#" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </section>
+  <footer class="foot" id="foot"></footer>
+</main>
+
+<script src="content.js"></script>
+<script src="lib/shared.js"></script>
+<script>
+const GITHUB_USER = SITE.githubUser;
+const T = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+T("kicker", SITE.kicker); T("h1a", SITE.headline); T("h1b", SITE.headline2); T("lead", SITE.lead); T("locBadge", SITE.location);
+T("foot", `© ${SITE.name} · ${SITE.location}`); T("mailBtn", SITE.email);
+document.getElementById("mailBtn").href = "mailto:" + SITE.email;
+["liTop", "liBtn"].forEach(id => document.getElementById(id).href = SITE.linkedin);
+document.getElementById("stats").innerHTML = SITE.stats.map(x => `<div class="stat reveal"><b>${esc(x.value)}</b><span>${esc(x.label)}</span></div>`).join("");
+document.getElementById("aboutBody").innerHTML = `<div>${SITE.about.slice(0, 2).map(p => `<p>${esc(p)}</p>`).join("")}</div><div>${SITE.about.slice(2).map(p => `<p>${esc(p)}</p>`).join("")}</div>`;
+document.getElementById("jobs").innerHTML = SITE.JOBS.map(j => `<article class="jobcard reveal"><div class="top"><h3>${esc(j.role)}${j.note ? ` <span class="meta">(${esc(j.note)})</span>` : ""}</h3><span class="meta">${esc(j.when)}</span></div>
+  <div class="co">${esc(j.company)} <span class="meta">· ${esc(j.where)}</span></div><span class="dom">${esc(j.domain)}</span>
+  <p class="muted" style="margin:4px 0 0">${esc(j.summary)}</p><ul>${j.points.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
+  <div class="tags">${j.stack.map(t => `<span>${esc(t)}</span>`).join("")}</div></article>`).join("");
+document.getElementById("skills").innerHTML = SITE.SKILLS.map(g => `<div class="reveal"><h3>${esc(g.group)}</h3><div class="chips">${g.items.map(i => `<span>${esc(i)}</span>`).join("")}</div></div>`).join("");
+document.getElementById("certs").innerHTML = SITE.CERTS.map(c => `<div class="c reveal"><div class="seal">${esc(c.badge)}</div><div><b>${esc(c.name)}</b><div class="small muted">${esc(c.by)}</div></div></div>`).join("");
+document.getElementById("edu").innerHTML = SITE.EDUCATION.map(e => `<div class="reveal"><b>${esc(e.degree)}</b><span>${esc(e.school)}</span><span>${esc(e.when)}</span></div>`).join("");
+const REPO = GITHUB_USER + ".github.io";
+document.getElementById("gh").href = "https://github.com/" + GITHUB_USER;
+
+// Reveal on scroll + count-up
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const io = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; e.target.classList.add("in"); io.unobserve(e.target);
+  const b = e.target.querySelector("[data-count]"); if (b && !reduce) { const n = +b.dataset.count, p = b.dataset.prefix || "", s = b.dataset.suffix || ""; let i = 0; const t = setInterval(() => { i++; b.textContent = p + Math.round(n * i / 20) + s; if (i >= 20) clearInterval(t); }, 30); }
+}), { threshold: .15 }) : null;
+document.querySelectorAll(".reveal").forEach(el => io ? io.observe(el) : el.classList.add("in"));
+
+// Install as app (PWA)
+let deferred = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferred = e; });
+document.getElementById("installBtn").onclick = async () => {
+  const msg = document.getElementById("installMsg");
+  if (deferred) { deferred.prompt(); const r = await deferred.userChoice; msg.textContent = r.outcome === "accepted" ? "Installed. Find BI Copilot in your apps." : "You can install it any time."; deferred = null; return; }
+  if (matchMedia("(display-mode: standalone)").matches) { msg.textContent = "You are already using the app."; return; }
+  msg.textContent = "Use your browser menu → Install app / Add to Home screen.";
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Dashboard Designer – Power BI</title>
+<meta name="description" content="Turns a requirement and a dataset (or a Power BI model) into a laid-out dashboard: AI recommends visuals, places them on a Power BI canvas, previews them with real charts and exports a Power BI page (PBIR), theme and wireframe.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../lib/shared.css">
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../assets/icons/favicon.png">
+<meta name="theme-color" content="#0E6E66">
+<style>
+.wrap{max-width:1280px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+.layout>*{min-width:0}
+@media (max-width:980px){.layout{grid-template-columns:1fr}}
+.stagewrap{background:var(--surface-2);border-radius:10px;padding:10px;overflow:hidden}
+.stage{position:relative;width:1280px;height:720px;transform-origin:0 0;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.vis{position:absolute;border-radius:6px;display:flex;flex-direction:column;overflow:hidden;cursor:move;user-select:none;touch-action:none}
+.vis.sel{outline:3px solid var(--accent);outline-offset:1px}
+.vis .vt{font-size:15px;font-weight:600;padding:8px 12px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vis .vb{flex:1;position:relative;padding:4px 10px 10px;min-height:0}
+.vis .kpi{font-size:40px;font-weight:700;line-height:1.1;padding-top:6px}
+.vis .kpisub{font-size:13px;opacity:.7}
+.vis table{width:100%;border-collapse:collapse;font-size:13px}
+.vis th,.vis td{padding:4px 6px;border-bottom:1px solid rgba(128,128,128,.25);text-align:left}
+.vis td.n{text-align:right}
+.vis .rh{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,rgba(128,128,128,.6) 50%)}
+.reasons li{margin:4px 0}
+.swatches{display:flex;gap:6px;flex-wrap:wrap}
+.sw{border:2px solid transparent;border-radius:8px;padding:3px;cursor:pointer;background:none}
+.sw[aria-pressed="true"]{border-color:var(--accent)}
+.sw span{display:inline-block;width:14px;height:22px}
+.fieldlist{font-size:.86rem;max-height:160px;overflow:auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar"><div>
+    <a class="back" href="../index.html">BI Copilot › All tools</a>
+    <h1>AI Dashboard Designer</h1>
+    <p class="lede">Describe what the dashboard is for and load the data (or a Power BI model). AI recommends the visuals, places them on a 1280×720 Power BI canvas, shows a live preview and exports a ready Power BI page, a theme and a wireframe.</p>
+  </div></div>
+
+  <div id="settings"></div>
+
+  <section class="card">
+    <h2>1. Data</h2>
+    <div class="row">
+      <div><label for="sampleSel">Sample dataset</label><select id="sampleSel"><option value="">Choose…</option></select></div>
+      <div><label for="file">or your CSV / Excel</label><br><input type="file" id="file" accept=".csv,.xlsx,.xls"></div>
+      <div><label for="pbip">or a Power BI project (fields only)</label><br><input type="file" id="pbip" webkitdirectory directory multiple></div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <div><label for="tableName">Table name in Power BI</label><input type="text" id="tableName" style="max-width:220px"></div>
+      <div class="grow small muted" id="dataMsg">No data loaded yet.</div>
+    </div>
+    <details style="margin-top:8px"><summary class="small">Fields and detected roles</summary><div class="fieldlist" id="fields"></div></details>
+  </section>
+
+  <section class="card">
+    <h2>2. What is the dashboard for?</h2>
+    <textarea id="req" rows="2" placeholder="e.g. Monthly sales overview for regional managers: revenue trend, best regions and categories, and top products"></textarea>
+    <div class="row" style="margin-top:10px">
+      <div><label for="pageTitle">Page title</label><input type="text" id="pageTitle" value="Overview" style="max-width:260px"></div>
+      <button class="btn" id="designAi">Design with AI</button>
+      <button class="btn ghost" id="designRules">Design without AI</button>
+      <span id="designMsg" class="small muted"></span>
+    </div>
+  </section>
+
+  <section class="card hidden" id="studio">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <h2 id="stageTitle" style="margin:0">Preview</h2>
+      <div class="row">
+        <button class="btn small ghost" id="addVis">Add visual</button>
+        <button class="btn small ghost" id="relayout">Auto layout</button>
+      </div>
+    </div>
+    <div class="layout">
+      <div>
+        <div class="stagewrap" id="stagewrap"><div class="stage" id="stage"></div></div>
+        <p class="small muted">Drag a visual to move it, drag its corner to resize. Click a visual to edit it.</p>
+        <div id="reasonsBox" class="hidden"><h2>Why these visuals</h2><ul class="reasons small" id="reasons"></ul></div>
+      </div>
+      <aside>
+        <div class="card" id="editor"><p class="small muted">Select a visual to edit it.</p></div>
+        <div class="card">
+          <h2>Theme</h2>
+          <div class="swatches" id="swatches"></div>
+          <div class="row" style="margin-top:8px"><label class="small" style="font-weight:400"><input type="checkbox" id="darkCanvas"> Dark canvas</label></div>
+        </div>
+        <div class="card">
+          <h2>Export</h2>
+          <div style="display:grid;gap:8px">
+            <button class="btn" id="expPage">Power BI page (.zip)</button>
+            <button class="btn ghost" id="expTheme">Power BI theme (.json)</button>
+            <button class="btn ghost" id="expPng">Wireframe (.png)</button>
+          </div>
+          <details style="margin-top:10px"><summary class="small">How to add the page in Power BI</summary>
+            <ol class="small" style="padding-left:18px">
+              <li>Open your report in Power BI Desktop and save it as a Power BI project (.pbip) with the PBIR report format on.</li>
+              <li>Close Power BI Desktop. Unzip the download into <code>&lt;Report&gt;.Report/definition/pages/</code>.</li>
+              <li>If the zip has a <code>pages.json</code>, replace the existing one (it adds the new page to the page order).</li>
+              <li>Open the .pbip again. The page appears with the visuals bound to your table. Apply the theme via View → Themes → Browse.</li>
+            </ol>
+          </details>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <footer class="foot">Built by Divyansh Sharma. Charts preview with Chart.js; export follows the Power BI PBIR page format. Only column names, types and category values go to the AI, never rows.</footer>
+</div>
+
+<script src="../../lib/xlsx.full.min.js"></script>
+<script src="../../lib/chart.umd.js"></script>
+<script src="../../lib/jszip.min.js"></script>
+<script src="../../lib/shared.js"></script>
+<script src="../../lib/samples.js"></script>
+<script src="../../lib/pbip.js"></script>
+<script>
+mountSettings($("#settings"));
+const W = 1280, H = 720, PAD = 16, GAP = 12;
+const THEMES = [
+  { name: "Teal", colors: ["#0E6E66", "#E07A2E", "#3A6EA5", "#8E5BA8", "#C2410C", "#2F8F5B"] },
+  { name: "Navy", colors: ["#1F3A68", "#F2A541", "#4B8BBE", "#D1495B", "#66A182", "#8D6A9F"] },
+  { name: "Plum", colors: ["#6D2E66", "#E9A23B", "#2E86AB", "#C44536", "#3D9970", "#7A7A7A"] },
+  { name: "Slate", colors: ["#334155", "#0EA5A0", "#F59E0B", "#6366F1", "#EF4444", "#10B981"] }
+];
+let DATA = null, MODEL = null, PROFILE = [], VISUALS = [], SEL = null, THEME = THEMES[0], PBIP_PAGES_JSON = null, charts = {}, REASONS = [];
+const TYPES = { card: "KPI card", line: "Line chart", column: "Column chart", bar: "Bar chart", donut: "Donut chart", table: "Table" };
+const AGGS = ["sum", "avg", "count", "distinctcount", "min", "max"];
+const AVG_HINT = /(pct|percent|rate|score|avg|average|tenure|days|_age\b|^age\b|ratio)/i;
+const CODE_HINT = /(code|_id$|^id$|udise|phone|mobile|pin)/i;
+
+// ---------- Data loading ----------
+Samples.list.forEach(([id, n]) => $("#sampleSel").insertAdjacentHTML("beforeend", `<option value="${id}">${esc(n)}</option>`));
+if (new URLSearchParams(location.search).get("from") === "ask") {
+  try { const h = JSON.parse(sessionStorage.getItem("designer_handoff") || "null"); if (h) setTimeout(() => setData(h.table, h.header, h.rows, "Data from Ask Your Data"), 0); } catch (e) {}
+}
+$("#sampleSel").onchange = e => { if (!e.target.value) return; const s = Samples.get(e.target.value); setData(s.table, s.header, s.rows, s.name); };
+$("#file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const isCsv = /\.csv$/i.test(f.name);
+  const wb = isCsv ? XLSX.read(await f.text(), { type: "string", raw: true }) : XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true });
+  const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+  const rows = aoa.slice(1).filter(r => r.some(v => v !== null && v !== "")).map(r => r.map(v => v instanceof Date ? v.toISOString().slice(0, 10) : v));
+  setData(f.name.replace(/\.[^.]+$/, "").replace(/[^\w]+/g, "_"), aoa[0].map((h, i) => String(h ?? `column_${i + 1}`).trim()), rows, f.name);
+};
+$("#pbip").onchange = async e => {
+  const files = await PBIP.readFileList(e.target.files);
+  try {
+    const { model } = PBIP.parse(files);
+    const pj = files.find(f => /\/pages\/pages\.json$/.test(f.path)); PBIP_PAGES_JSON = pj ? pj.text : null;
+    MODEL = model; const t = model.tables.filter(t => !/^(LocalDateTable_|DateTableTemplate_)/.test(t.name) && !t.hidden).sort((a, b) => (b.measures.length + b.columns.length) - (a.measures.length + a.columns.length))[0];
+    if (!t) throw new Error("No visible tables found.");
+    setModelTable(t);
+  } catch (err) { $("#dataMsg").textContent = err.message; }
+};
+
+function profileColumns(header, rows) {
+  return header.map((name, i) => {
+    const vals = rows.map(r => r[i]).filter(v => v !== null && v !== "" && v !== undefined);
+    const distinct = new Set(vals.map(String)).size;
+    const num = vals.length && vals.every(v => typeof v === "number" || /^-?\d+(\.\d+)?$/.test(String(v).trim()));
+    const isDate = vals.length && vals.slice(0, 50).every(v => /^\d{4}-\d{2}(-\d{2})?/.test(String(v))) || /(date|month)$/i.test(name) && distinct > 2;
+    let role;
+    if (isDate) role = "date";
+    else if (CODE_HINT.test(name)) role = "id";
+    else if (num && distinct <= 12 && /(grade|year|level|class|tier|rank|quarter|band|month_no)/i.test(name)) role = "category";
+    else if (num) role = "measure";
+    else role = distinct <= 40 ? "category" : "id";
+    const examples = role === "category" ? [...new Set(vals.map(String))].slice(0, 12) : [];
+    return { name, index: i, role, distinct, examples, kind: "column" };
+  });
+}
+function setData(table, header, rows, label) {
+  MODEL = null; PBIP_PAGES_JSON = null;
+  DATA = { table, header, rows }; PROFILE = profileColumns(header, rows);
+  $("#tableName").value = table;
+  $("#dataMsg").textContent = `${label}: ${rows.length.toLocaleString("en-IN")} rows, ${header.length} columns.`;
+  renderFields();
+}
+function setModelTable(t) {
+  // Model mode: no data, so preview values are illustrative.
+  const header = t.columns.map(c => c.name);
+  PROFILE = t.columns.map((c, i) => {
+    let role = /date/i.test(c.dataType) ? "date" : /int|double|decimal/i.test(c.dataType) ? "measure" : "category";
+    if (CODE_HINT.test(c.name)) role = "id";
+    return { name: c.name, index: i, role, distinct: 8, examples: [], kind: "column" };
+  });
+  t.measures.forEach(m => PROFILE.push({ name: m.name, index: -1, role: "modelMeasure", distinct: 0, examples: [], kind: "measure", format: m.formatString }));
+  const fake = []; for (let i = 0; i < 160; i++) fake.push(header.map((h, j) => PROFILE[j].role === "date" ? `2026-${String(1 + i % 12).padStart(2, "0")}-01` : PROFILE[j].role === "measure" ? Math.round(50 + Math.random() * 950) : `${h} ${1 + (i * 7 + j) % 8}`));
+  DATA = { table: t.name, header, rows: fake, fromModel: true };
+  $("#tableName").value = t.name;
+  $("#dataMsg").textContent = `Power BI model: table ${t.name} with ${t.columns.length} columns and ${t.measures.length} measures. Preview values are illustrative; Power BI shows real numbers.`;
+  renderFields();
+}
+function renderFields() {
+  const badge = { date: "date", measure: "number", category: "category", id: "id / name", modelMeasure: "measure" };
+  $("#fields").innerHTML = PROFILE.map(p => `<div>${esc(p.name)} <span class="muted">· ${badge[p.role]}${p.role === "category" ? " · " + p.distinct + " values" : ""}</span></div>`).join("");
+}
+
+// ---------- Aggregation for preview ----------
+function hash(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); }
+function aggregate(vals, agg) {
+  const nums = vals.filter(v => v !== null && v !== "" && !isNaN(+v)).map(Number);
+  switch (agg) {
+    case "count": return vals.filter(v => v !== null && v !== "").length;
+    case "distinctcount": return new Set(vals.filter(v => v !== null).map(String)).size;
+    case "avg": return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+    case "min": return nums.length ? Math.min(...nums) : 0;
+    case "max": return nums.length ? Math.max(...nums) : 0;
+    default: return nums.reduce((a, b) => a + b, 0);
+  }
+}
+function fieldOf(name) { return PROFILE.find(p => p.name === name); }
+function measureValue(m, rows, groupKey) {
+  const f = fieldOf(m.column); if (!f) return 0;
+  if (f.kind === "measure") return 100 + hash(m.column + (groupKey ?? "total")) % 900;
+  return aggregate(rows.map(r => r[f.index]), m.agg);
+}
+function bucket(v, role) { return role === "date" ? String(v).slice(0, 7) : v; }
+function series(v, limit) {
+  const d = fieldOf(v.dimension); if (!d || d.index < 0) return { labels: [], values: [] };
+  const groups = new Map();
+  DATA.rows.forEach(r => { const k = bucket(r[d.index], d.role); if (k === null || k === "") return; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+  let out = [...groups.entries()].map(([k, rows]) => [k, measureValue(v.measure, rows, k)]);
+  if (d.role === "date") out.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  else out.sort((a, b) => b[1] - a[1]);
+  if (limit) out = out.slice(0, limit);
+  return { labels: out.map(x => x[0]), values: out.map(x => x[1]) };
+}
+function fmt(n, col) {
+  if (typeof n !== "number") return n;
+  const pct = AVG_HINT.test(col || "") && /pct|percent|rate/i.test(col || "");
+  if (pct) return n.toFixed(1) + "%";
+  const a = Math.abs(n);
+  if (a >= 1e7) return (n / 1e7).toFixed(2) + " Cr";
+  if (a >= 1e5) return (n / 1e5).toFixed(2) + " L";
+  if (a >= 1e3) return Math.round(n).toLocaleString("en-IN");
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+// ---------- Recommendation ----------
+const defaultAgg = f => f.kind === "measure" ? "" : f.role === "id" ? "distinctcount" : AVG_HINT.test(f.name) ? "avg" : "sum";
+function rulesDesign() {
+  const measures = PROFILE.filter(p => p.role === "modelMeasure").concat(PROFILE.filter(p => p.role === "measure").sort((a, b) => (/(revenue|amount|sales|active|headcount|loan)/i.test(b.name) ? 1 : 0) - (/(revenue|amount|sales|active|headcount|loan)/i.test(a.name) ? 1 : 0)));
+  const date = PROFILE.find(p => p.role === "date");
+  const cats = PROFILE.filter(p => p.role === "category").sort((a, b) => a.distinct - b.distinct);
+  const id = PROFILE.find(p => p.role === "id");
+  const V = [], R = [];
+  const mk = (f, agg) => ({ column: f.name, agg: f.kind === "measure" ? "" : (agg || defaultAgg(f)) });
+  if (id && DATA && !DATA.fromModel) { V.push({ type: "card", title: `Total ${id.name.replace(/_/g, " ")}s`, measure: mk(id, "distinctcount") }); R.push(`Card: distinct count of ${id.name} gives the size of what is being tracked.`); }
+  measures.slice(0, id ? 3 : 4).forEach(f => { V.push({ type: "card", title: label(f), measure: mk(f) }); R.push(`Card: ${f.name} is a headline number (${f.kind === "measure" ? "model measure" : defaultAgg(f)}).`); });
+  const main = measures[0];
+  if (main && date) { V.push({ type: "line", title: `${label(main)} trend`, measure: mk(main), dimension: date.name }); R.push(`Line chart: ${date.name} is a date, so the trend over time is clearest as a line.`); }
+  const big = cats.find(c => c.distinct >= 4 && c.distinct <= 30) || cats[cats.length - 1];
+  if (main && big) { V.push({ type: big.distinct > 8 ? "bar" : "column", title: `${label(main)} by ${big.name.replace(/_/g, " ")}`, measure: mk(main), dimension: big.name }); R.push(`${big.distinct > 8 ? "Bar" : "Column"} chart: ${big.name} has ${big.distinct} values, best compared side by side and sorted.`); }
+  const small = cats.find(c => c.distinct >= 2 && c.distinct <= 6 && c !== big);
+  const m2 = measures.slice(1).find(f => f.kind === "measure" || defaultAgg(f) === "sum") || main;
+  if (m2 && small) { V.push({ type: "donut", title: `${label(m2)} share by ${small.name.replace(/_/g, " ")}`, measure: mk(m2), dimension: small.name }); R.push(`Donut: ${small.name} has only ${small.distinct} values, so a share-of-total view works.`); }
+  const det = id || cats[cats.length - 1];
+  if (det && main) { V.push({ type: "table", title: `Top ${det.name.replace(/_/g, " ")}`, measure: mk(main), dimension: det.name, extra: measures[1] ? [mk(measures[1])] : [] }); R.push(`Table: ${det.name} has many values, so a ranked detail table beats a chart.`); }
+  return { visuals: V.slice(0, 9), reasons: R };
+}
+function label(f) { const n = f.name.replace(/_/g, " "); return f.kind === "measure" ? f.name : (defaultAgg(f) === "avg" && !/^(avg|average)/i.test(n) ? "Avg " : "") + n.replace(/\b\w/g, c => c.toUpperCase()); }
+
+async function aiDesign() {
+  const schema = PROFILE.map(p => `- ${p.kind === "measure" ? "[measure] " : ""}"${p.name}" role=${p.role}${p.role === "category" && p.examples.length ? ` values: ${p.examples.slice(0, 8).join(", ")}` : ""}`).join("\n");
+  const prompt = `You are a senior Power BI report designer. Design ONE dashboard page.
+Purpose (from the user): ${$("#req").value || "General overview of this data"}
+Table "${$("#tableName").value}" fields:
+${schema}
+
+Rules: 5 to 9 visuals. Start with 2-4 KPI cards. Use "line" only with a date field, "donut" only for a category with up to 6 values, "bar" for categories with many values, "column" for few values, "table" for detail by an id/name. Every visual needs a measure. For a [measure] field leave agg empty. agg is one of sum, avg, count, distinctcount, min, max (use avg for percentages, scores and rates; distinctcount for ids). Titles must be short and business friendly.
+Return JSON: {"pageTitle": "...", "visuals": [{"type": "card|line|bar|column|donut|table", "title": "...", "measure": {"column": "...", "agg": "..."}, "dimension": "... or empty", "reason": "one sentence"}]}`;
+  const out = await Gemini.generate(prompt, { json: true, temperature: 0.3 });
+  const V = [], R = [];
+  (out.visuals || []).forEach(v => {
+    const mf = fieldOf(v.measure?.column); if (!mf || !TYPES[v.type]) return;
+    const dim = v.dimension && fieldOf(v.dimension);
+    if (v.type !== "card" && !dim) return;
+    const agg = mf.kind === "measure" ? "" : AGGS.includes(v.measure.agg) ? v.measure.agg : defaultAgg(mf);
+    V.push({ type: v.type, title: String(v.title || label(mf)).slice(0, 60), measure: { column: mf.name, agg }, dimension: dim ? dim.name : undefined, extra: [] });
+    if (v.reason) R.push(`${TYPES[v.type]}: ${v.reason}`);
+  });
+  if (V.length < 3) throw new Error("The AI design was incomplete. Using the rule-based design instead.");
+  if (out.pageTitle) $("#pageTitle").value = String(out.pageTitle).slice(0, 60);
+  return { visuals: V.slice(0, 9), reasons: R };
+}
+
+// ---------- Layout ----------
+function autoLayout() {
+  const cards = VISUALS.filter(v => v.type === "card"), rest = VISUALS.filter(v => v.type !== "card");
+  let y = PAD;
+  if (cards.length) {
+    const n = cards.length, cw = (W - 2 * PAD - GAP * (n - 1)) / n;
+    cards.forEach((v, i) => Object.assign(v, { x: PAD + i * (cw + GAP), y, w: cw, h: 118 }));
+    y += 118 + GAP;
+  }
+  const rows = []; const order = [...rest].sort((a, b) => ["line", "column", "bar", "donut", "table"].indexOf(a.type) - ["line", "column", "bar", "donut", "table"].indexOf(b.type));
+  for (let i = 0; i < order.length; i += 2) rows.push(order.slice(i, i + 2));
+  const rh = rows.length ? (H - PAD - y - GAP * (rows.length - 1)) / rows.length : 0;
+  rows.forEach(r => {
+    if (r.length === 1) Object.assign(r[0], { x: PAD, y, w: W - 2 * PAD, h: rh });
+    else {
+      const wide = r[0].type === "line" || r[0].type === "table" ? 0.6 : 0.5, w1 = (W - 2 * PAD - GAP) * wide;
+      Object.assign(r[0], { x: PAD, y, w: w1, h: rh }); Object.assign(r[1], { x: PAD + w1 + GAP, y, w: W - 2 * PAD - GAP - w1, h: rh });
+    }
+    y += rh + GAP;
+  });
+  VISUALS.forEach(v => ["x", "y", "w", "h"].forEach(k => v[k] = Math.round(v[k])));
+}
+
+// ---------- Preview ----------
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function canvasColors() { return $("#darkCanvas").checked ? { bg: "#1E1F24", card: "#2A2C33", ink: "#F1F1F1", muted: "#A9ABB3" } : { bg: "#F3F4F6", card: "#FFFFFF", ink: "#252423", muted: "#605E5C" }; }
+function scaleStage() { const s = Math.min(1, ($("#stagewrap").clientWidth - 20) / W); $("#stage").style.transform = `scale(${s})`; $("#stagewrap").style.height = (H * s + 20) + "px"; return s; }
+window.addEventListener("resize", scaleStage);
+
+function render() {
+  Object.values(charts).forEach(c => c.destroy()); charts = {};
+  const C = canvasColors(), stage = $("#stage");
+  stage.style.background = C.bg; stage.innerHTML = "";
+  $("#stageTitle").textContent = $("#pageTitle").value || "Preview";
+  VISUALS.forEach((v, i) => {
+    v.id = v.id || Math.random().toString(16).slice(2, 12);
+    const el = document.createElement("div");
+    el.className = "vis" + (SEL === v ? " sel" : ""); el.style.cssText = `left:${v.x}px;top:${v.y}px;width:${v.w}px;height:${v.h}px;background:${C.card};color:${C.ink}`;
+    el.innerHTML = `<div class="vt">${esc(v.title)}</div><div class="vb"></div><div class="rh"></div>`;
+    stage.appendChild(el);
+    const body = $(".vb", el);
+    if (v.type === "card") {
+      const val = measureValue(v.measure, DATA.rows);
+      body.innerHTML = `<div class="kpi" style="color:${THEME.colors[0]}">${esc(fmt(val, v.measure.column))}</div><div class="kpisub">${esc(v.measure.agg ? v.measure.agg + " of " + v.measure.column : v.measure.column)}</div>`;
+    } else if (v.type === "table") {
+      const s = series(v, 8), cols = [v.dimension, v.measure.column, ...(v.extra || []).map(e => e.column)];
+      const extraVals = (v.extra || []).map(e => series({ ...v, measure: e }, 50));
+      body.innerHTML = `<table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${s.labels.map((l, k) => `<tr><td>${esc(l)}</td><td class="n">${esc(fmt(s.values[k], v.measure.column))}</td>${extraVals.map((ev, j) => { const ix = ev.labels.indexOf(l); return `<td class="n">${ix >= 0 ? esc(fmt(ev.values[ix], v.extra[j].column)) : ""}</td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
+    } else {
+      const s = series(v, v.type === "donut" ? 6 : v.type === "line" ? 0 : 12);
+      const cv = document.createElement("canvas"); body.appendChild(cv);
+      const type = v.type === "donut" ? "doughnut" : v.type === "line" ? "line" : "bar";
+      charts[v.id] = new Chart(cv, {
+        type, data: { labels: s.labels.map(String), datasets: [{ data: s.values, backgroundColor: v.type === "donut" ? THEME.colors : THEME.colors[0], borderColor: v.type === "donut" ? C.card : THEME.colors[0], borderWidth: v.type === "line" ? 3 : 1, tension: .3, pointRadius: 2 }] },
+        options: { responsive: true, maintainAspectRatio: false, animation: false, events: [], indexAxis: v.type === "bar" ? "y" : "x",
+          plugins: { legend: { display: v.type === "donut", position: "right", labels: { color: C.ink, boxWidth: 12 } }, tooltip: { enabled: true } },
+          scales: v.type === "donut" ? {} : { x: { ticks: { color: C.muted, autoSkip: v.type !== "bar", ...(v.type === "bar" ? { callback: n => fmt(n, v.measure.column) } : {}) }, grid: { display: false }, beginAtZero: true }, y: { ticks: { color: C.muted, autoSkip: v.type === "bar" ? false : true, ...(v.type !== "bar" ? { callback: n => fmt(n, v.measure.column) } : {}) }, grid: { color: "rgba(128,128,128,.15)" }, beginAtZero: true } } }
+      });
+    }
+    attachDrag(el, v);
+  });
+  scaleStage();
+  $("#reasonsBox").classList.toggle("hidden", !REASONS.length);
+  $("#reasons").innerHTML = REASONS.map(r => `<li>${esc(r)}</li>`).join("");
+}
+
+function attachDrag(el, v) {
+  el.addEventListener("pointerdown", e => {
+    const s = scaleStage(), resizing = e.target.classList.contains("rh");
+    const sx = e.clientX, sy = e.clientY, o = { x: v.x, y: v.y, w: v.w, h: v.h }; let moved = false;
+    el.setPointerCapture(e.pointerId);
+    const move = ev => {
+      const dx = (ev.clientX - sx) / s, dy = (ev.clientY - sy) / s; if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      const snap = n => Math.round(n / 8) * 8;
+      if (resizing) { v.w = Math.max(120, Math.min(W - v.x, snap(o.w + dx))); v.h = Math.max(80, Math.min(H - v.y, snap(o.h + dy))); el.style.width = v.w + "px"; el.style.height = v.h + "px"; }
+      else { v.x = Math.max(0, Math.min(W - v.w, snap(o.x + dx))); v.y = Math.max(0, Math.min(H - v.h, snap(o.y + dy))); el.style.left = v.x + "px"; el.style.top = v.y + "px"; }
+    };
+    const up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); SEL = v; if (resizing || moved) render(); else { render(); } renderEditor(); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerup", up);
+  });
+}
+
+function opts(list, cur) { return list.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join(""); }
+function renderEditor() {
+  const ed = $("#editor"), v = SEL;
+  if (!v) { ed.innerHTML = '<p class="small muted">Select a visual to edit it.</p>'; return; }
+  const mf = fieldOf(v.measure.column);
+  ed.innerHTML = `<h2>Edit visual</h2>
+    <label for="eTitle">Title</label><input type="text" id="eTitle" value="${esc(v.title)}">
+    <label for="eType">Type</label><select id="eType">${opts(Object.entries(TYPES), v.type)}</select>
+    <label for="eMeasure">Value</label><select id="eMeasure">${opts(PROFILE.filter(p => p.role !== "date").map(p => [p.name, (p.kind === "measure" ? "ƒ " : "") + p.name]), v.measure.column)}</select>
+    <div id="eAggBox" class="${mf && mf.kind === "measure" ? "hidden" : ""}"><label for="eAgg">Aggregation</label><select id="eAgg">${opts(AGGS.map(a => [a, a]), v.measure.agg)}</select></div>
+    <div id="eDimBox" class="${v.type === "card" ? "hidden" : ""}"><label for="eDim">Group by</label><select id="eDim">${opts([["", "(none)"], ...PROFILE.filter(p => p.kind === "column" && p.role !== "measure").map(p => [p.name, p.name])], v.dimension || "")}</select></div>
+    <div class="row" style="margin-top:10px"><button class="btn small ghost" id="eDel">Delete visual</button></div>`;
+  $("#eTitle").oninput = e => { v.title = e.target.value; $(".vis.sel .vt").textContent = v.title; };
+  $("#eType").onchange = e => { v.type = e.target.value; if (v.type !== "card" && !v.dimension) v.dimension = (PROFILE.find(p => p.role === "category") || {}).name; render(); renderEditor(); };
+  $("#eMeasure").onchange = e => { const f = fieldOf(e.target.value); v.measure = { column: f.name, agg: f.kind === "measure" ? "" : defaultAgg(f) }; render(); renderEditor(); };
+  $("#eAgg").onchange = e => { v.measure.agg = e.target.value; render(); };
+  $("#eDim").onchange = e => { v.dimension = e.target.value || undefined; render(); };
+  $("#eDel").onclick = () => { VISUALS = VISUALS.filter(x => x !== v); SEL = null; render(); renderEditor(); };
+}
+
+// ---------- Actions ----------
+function needData() { if (!DATA) { $("#designMsg").textContent = "Load a dataset first."; return true; } return false; }
+function applyDesign(d) { VISUALS = d.visuals; REASONS = d.reasons; SEL = null; autoLayout(); $("#studio").classList.remove("hidden"); render(); renderEditor(); }
+$("#designRules").onclick = () => { if (needData()) return; applyDesign(rulesDesign()); $("#designMsg").textContent = "Designed with built-in rules."; };
+$("#designAi").onclick = async () => {
+  if (needData()) return;
+  if (!Gemini.hasKey()) { $("#designMsg").textContent = "Add your Gemini key in AI settings, or use Design without AI."; $("#settings details").open = true; return; }
+  $("#designMsg").innerHTML = '<span class="spinner"></span> Designing…'; $("#designAi").disabled = true;
+  try { applyDesign(await aiDesign()); $("#designMsg").textContent = "Designed with AI. Edit anything on the canvas."; }
+  catch (e) { applyDesign(rulesDesign()); $("#designMsg").textContent = e.message; }
+  finally { $("#designAi").disabled = false; }
+};
+$("#relayout").onclick = () => { autoLayout(); render(); };
+$("#addVis").onclick = () => {
+  const m = PROFILE.find(p => p.role === "measure" || p.role === "modelMeasure"); if (!m) return;
+  const v = { type: "card", title: label(m), measure: { column: m.name, agg: m.kind === "measure" ? "" : defaultAgg(m) }, x: PAD, y: PAD, w: 240, h: 118 };
+  VISUALS.push(v); SEL = v; render(); renderEditor();
+};
+$("#pageTitle").oninput = () => { $("#stageTitle").textContent = $("#pageTitle").value; };
+$("#darkCanvas").onchange = render;
+THEMES.forEach((t, i) => {
+  const b = document.createElement("button"); b.className = "sw"; b.setAttribute("aria-pressed", i === 0); b.title = t.name; b.setAttribute("aria-label", t.name + " theme");
+  b.innerHTML = t.colors.map(c => `<span style="background:${c}"></span>`).join("");
+  b.onclick = () => { THEME = t; $$(".sw").forEach(x => x.setAttribute("aria-pressed", x === b)); if (VISUALS.length) render(); };
+  $("#swatches").appendChild(b);
+});
+
+// ---------- Export: PBIR page ----------
+const AGG_FN = { sum: 0, avg: 1, distinctcount: 2, min: 3, max: 4, count: 5 };
+const AGG_LABEL = { sum: "Sum", avg: "Average", distinctcount: "Count (Distinct)", min: "Min", max: "Max", count: "Count" };
+const PBI_TYPE = { card: "card", line: "lineChart", column: "clusteredColumnChart", bar: "clusteredBarChart", donut: "donutChart", table: "tableEx" };
+function proj(m, T) {
+  const f = fieldOf(m.column);
+  if (f.kind === "measure") return { field: { Measure: { Expression: { SourceRef: { Entity: T } }, Property: f.name } }, queryRef: `${T}.${f.name}`, nativeQueryRef: f.name };
+  const fn = AGG_FN[m.agg] ?? 0;
+  return { field: { Aggregation: { Expression: { Column: { Expression: { SourceRef: { Entity: T } }, Property: f.name } }, Function: fn } }, queryRef: `${AGG_LABEL[m.agg] || "Sum"}(${T}.${f.name})`, nativeQueryRef: `${AGG_LABEL[m.agg] || "Sum"} of ${f.name}` };
+}
+const colProj = (c, T) => ({ field: { Column: { Expression: { SourceRef: { Entity: T } }, Property: c } }, queryRef: `${T}.${c}`, nativeQueryRef: c });
+function visualJson(v, i, T) {
+  let qs;
+  if (v.type === "card") qs = { Values: { projections: [proj(v.measure, T)] } };
+  else if (v.type === "table") qs = { Values: { projections: [colProj(v.dimension, T), proj(v.measure, T), ...(v.extra || []).map(e => proj(e, T))] } };
+  else qs = { Category: { projections: [colProj(v.dimension, T)] }, Y: { projections: [proj(v.measure, T)] } };
+  return {
+    $schema: "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json",
+    name: v.id, position: { x: v.x, y: v.y, z: i * 1000, height: v.h, width: v.w, tabOrder: i * 1000 },
+    visual: { visualType: PBI_TYPE[v.type], query: { queryState: qs },
+      visualContainerObjects: { title: [{ properties: { show: { expr: { Literal: { Value: "true" } } }, text: { expr: { Literal: { Value: `'${v.title.replace(/'/g, "''")}'` } } } } }] },
+      drillFilterOtherVisuals: true }
+  };
+}
+$("#expPage").onclick = async () => {
+  if (!VISUALS.length) return;
+  const T = $("#tableName").value.trim() || DATA.table, pageId = Math.random().toString(16).slice(2, 22).padEnd(20, "0");
+  const zip = new JSZip(), dir = zip.folder(pageId);
+  dir.file("page.json", JSON.stringify({ $schema: "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/1.0.0/schema.json", name: pageId, displayName: $("#pageTitle").value || "Overview", displayOption: "FitToPage", height: H, width: W }, null, 2));
+  VISUALS.forEach((v, i) => dir.folder("visuals").folder(v.id).file("visual.json", JSON.stringify(visualJson(v, i, T), null, 2)));
+  if (PBIP_PAGES_JSON) { try { const pj = JSON.parse(PBIP_PAGES_JSON); pj.pageOrder = [...(pj.pageOrder || []), pageId]; zip.file("pages.json", JSON.stringify(pj, null, 2)); } catch (e) {} }
+  zip.file("README.txt", `Power BI page generated by AI Dashboard Designer.\nTable used: ${T}\n\n1. Save your report as .pbip (PBIR format) and close Power BI Desktop.\n2. Copy the folder ${pageId} into <Report>.Report/definition/pages/\n3. ${PBIP_PAGES_JSON ? "Replace pages.json in that folder with the one in this zip." : "Open definition/pages/pages.json and add \"" + pageId + "\" to the pageOrder list."}\n4. Open the .pbip. The table "${T}" and its columns must exist in the model with the same names.\n`);
+  downloadBlob(`${($("#pageTitle").value || "page").replace(/[^\w\- ]+/g, "").trim()} - Power BI page.zip`, await zip.generateAsync({ type: "blob" }), "application/zip");
+};
+$("#expTheme").onclick = () => {
+  const dark = $("#darkCanvas").checked;
+  const theme = { name: `Designer ${THEME.name}`, dataColors: THEME.colors, background: dark ? "#2A2C33" : "#FFFFFF", foreground: dark ? "#F1F1F1" : "#252423", tableAccent: THEME.colors[0],
+    visualStyles: { page: { "*": { background: [{ color: { solid: { color: dark ? "#1E1F24" : "#F3F4F6" } }, transparency: 0 }] } } } };
+  downloadBlob(`${THEME.name} theme.json`, JSON.stringify(theme, null, 2), "application/json");
+};
+$("#expPng").onclick = () => {
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), C = canvasColors();
+  x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
+  VISUALS.forEach(v => {
+    x.fillStyle = C.card; x.strokeStyle = THEME.colors[0]; x.lineWidth = 2; x.beginPath(); x.roundRect(v.x, v.y, v.w, v.h, 8); x.fill(); x.stroke();
+    x.fillStyle = C.ink; x.font = "600 16px Segoe UI, sans-serif"; x.fillText(v.title, v.x + 12, v.y + 26, v.w - 24);
+    x.fillStyle = C.muted; x.font = "14px Segoe UI, sans-serif";
+    x.fillText(`${TYPES[v.type]} · ${v.measure.agg ? v.measure.agg + " of " : ""}${v.measure.column}${v.dimension ? " by " + v.dimension : ""}`, v.x + 12, v.y + 48, v.w - 24);
+  });
+  c.toBlob(b => downloadBlob(`${($("#pageTitle").value || "page").replace(/[^\w\- ]+/g, "").trim()} - wireframe.png`, b, "image/png"));
+};
+
+// Open with a sample design.
+if (!new URLSearchParams(location.search).get("from")) { $("#sampleSel").value = "sales"; $("#sampleSel").dispatchEvent(new Event("change")); $("#pageTitle").value = "Sales Overview"; $("#req").value = "Monthly sales overview for regional managers"; $("#designRules").click(); }
+</script>
+</body>
+</html>

@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DAX Copilot – explain, check, optimize and write DAX</title>
+<meta name="description" content="Paste a DAX measure to format it, check it against performance rules, get a plain-language explanation in English or Hindi, an optimized version and a ready query that proves the old and new versions return the same numbers. Can also write new measures from a description.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../lib/shared.css">
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../assets/icons/favicon.png">
+<meta name="theme-color" content="#0E6E66">
+<style>pre.code{background:var(--surface-2);border-radius:8px;padding:10px 12px;overflow:auto;white-space:pre-wrap;margin:6px 0}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:800px){.two{grid-template-columns:1fr}}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar"><div>
+    <a class="back" href="../index.html">BI Copilot › All tools</a>
+    <h1>DAX Copilot</h1>
+    <p class="lede">Paste a measure. Format it, check it against DAX performance rules, get a plain-language explanation, an optimized version, and a DAX query that proves the old and new versions return the same numbers. Or describe a new measure and let it write the DAX.</p>
+  </div></div>
+  <div id="settings"></div>
+
+  <section class="card">
+    <h2>Model context <span class="small muted">(optional)</span></h2>
+    <p class="small muted">Load a Power BI project (.pbip folder) so the AI knows your tables, columns and measures. Only names and DAX are used.</p>
+    <div class="row"><input type="file" id="pbip" webkitdirectory directory multiple aria-label="Choose PBIP folder"><button class="btn small ghost" id="sampleModel">Use sample model</button><span id="modelMsg" class="small muted">No model loaded.</span></div>
+    <div class="row hidden" id="pickRow" style="margin-top:8px"><label for="pick">Open a measure from the model</label><select id="pick" style="max-width:360px"></select></div>
+  </section>
+
+  <section class="card">
+    <div class="tabs" role="tablist">
+      <button class="tab" data-panel="pImprove" aria-selected="true">Improve a measure</button>
+      <button class="tab" data-panel="pWrite" aria-selected="false">Write a new measure</button>
+    </div>
+    <div id="pImprove">
+      <div class="row"><div class="grow"><label for="mName">Measure name</label><input type="text" id="mName" placeholder="e.g. Active Schools"></div></div>
+      <label for="dax" style="display:block;margin-top:8px">DAX</label>
+      <textarea id="dax" class="code" rows="8" placeholder="Paste the measure expression (without the name =)"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="btn ghost" id="fmtBtn">Format</button>
+        <button class="btn ghost" id="chkBtn">Check rules</button>
+        <button class="btn" id="explainBtn">Explain</button>
+        <button class="btn" id="optBtn">Optimize</button>
+        <select id="lang" aria-label="Explanation language" style="max-width:150px"><option>English</option><option>Hindi</option><option>Hinglish</option></select>
+        <span id="msg" class="small muted"></span>
+      </div>
+      <div id="out" style="margin-top:14px"></div>
+    </div>
+    <div id="pWrite" class="hidden">
+      <label for="desc">Describe the measure (English or Hindi)</label>
+      <textarea id="desc" rows="3" placeholder="e.g. Percentage of registered students who were active, compared with the same month last year"></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" id="writeBtn">Write DAX</button><span id="wmsg" class="small muted"></span></div>
+      <div id="wout" style="margin-top:14px"></div>
+    </div>
+  </section>
+  <footer class="foot">Built by Divyansh Sharma. Rules and formatting run in your browser; explanations and rewrites use Google Gemini with your own key.</footer>
+</div>
+<script src="../../lib/shared.js"></script>
+<script src="../../lib/pbip.js"></script>
+<script src="../../lib/pbip-audit.js"></script>
+<script src="../../lib/daxfmt.js"></script>
+<script src="../dashboard-doc-qa/sample-project.js"></script>
+<script>
+mountSettings($("#settings")); setTabs(document);
+let M = null;
+function setModel(files, label) {
+  try { M = PBIP.parse(files).model; } catch (e) { $("#modelMsg").textContent = e.message; return; }
+  $("#modelMsg").textContent = `${label}: ${M.tables.length} tables, ${M.measures.length} measures.`;
+  $("#pick").innerHTML = '<option value="">Choose…</option>' + M.measures.map((m, i) => `<option value="${i}">${esc(m.table + " › " + m.name)}</option>`).join("");
+  $("#pickRow").classList.remove("hidden");
+}
+$("#pbip").onchange = async e => setModel(await PBIP.readFileList(e.target.files), (e.target.files[0]?.webkitRelativePath || "Project").split("/")[0]);
+$("#sampleModel").onclick = () => setModel(Object.entries(SAMPLE_PBIP).map(([p, t]) => ({ path: "/" + p, text: t })), "Sample school model");
+$("#pick").onchange = e => { const m = M.measures[+e.target.value]; if (!m) return; $("#mName").value = m.name; $("#dax").value = m.expression; $("#out").innerHTML = ""; };
+
+function context() {
+  if (!M) return "No model loaded; infer table and column names from the DAX.";
+  return "Model:\n" + M.tables.filter(t => !/^(LocalDateTable_|DateTableTemplate_)/.test(t.name)).map(t => `table '${t.name}': columns ${t.columns.map(c => c.name + (c.dataType ? ":" + c.dataType : "")).join(", ")}`).join("\n") +
+    "\nRelationships: " + M.relationships.map(r => `${r.from.table}[${r.from.column}] -> ${r.to.table}[${r.to.column}]${r.bothDirections ? " (both)" : ""}`).join("; ") +
+    "\nMeasures: " + M.measures.map(m => `[${m.name}] = ${m.expression.replace(/\s+/g, " ").slice(0, 300)}`).join("\n");
+}
+const tablesSet = () => new Set((M ? M.tables.map(t => t.name) : (($("#dax").value.match(/'[^']+'|\b[A-Za-z_]\w*(?=\[)/g) || []).map(x => x.replace(/'/g, "")))).map(x => x.toLowerCase()));
+const need = () => { if (!$("#dax").value.trim()) { $("#msg").textContent = "Paste a DAX expression first."; return true; } return false; };
+const block = (title, body) => `<h2 style="margin-top:14px">${title}</h2>${body}`;
+const codeBox = (id, code) => `<pre class="code" id="${id}">${esc(code)}</pre><button class="btn small ghost" data-copy="${id}">Copy</button>`;
+function wireCopy(root) { $$("[data-copy]", root).forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText($("#" + b.dataset.copy).textContent); b.textContent = "Copied"; } catch (e) { b.textContent = "Select and copy"; } }); }
+
+$("#fmtBtn").onclick = () => { if (need()) return; $("#dax").value = formatDax($("#dax").value); $("#msg").textContent = "Formatted."; };
+function ruleHits() { return PbipAudit.daxIssues({ expression: $("#dax").value }, tablesSet()); }
+$("#chkBtn").onclick = () => {
+  if (need()) return; const hits = ruleHits();
+  $("#out").innerHTML = block("Rule check", hits.length ? hits.map(h => `<div class="note ${h.sev === "high" ? "bad" : "warn"}"><b>${h.sev === "high" ? "High" : h.sev === "med" ? "Medium" : "Low"}${h.perf ? " · performance" : ""}:</b> ${esc(h.msg)}</div>`).join("") : '<div class="note ok">No rule issues found. Use Optimize for a deeper AI review.</div>');
+};
+$("#explainBtn").onclick = async () => {
+  if (need()) return; if (!Gemini.hasKey()) { $("#msg").textContent = "Add your Gemini key in AI settings."; return; }
+  $("#msg").innerHTML = '<span class="spinner"></span> Explaining…';
+  const lang = $("#lang").value;
+  try {
+    const o = await Gemini.generate(`Explain this Power BI DAX measure${$("#mName").value ? ` named "${$("#mName").value}"` : ""} in ${lang}${lang === "Hinglish" ? " (Hindi in Roman script mixed with English terms)" : ""}.
+${context()}
+DAX:
+${$("#dax").value}
+Return JSON: {"summary": "2 sentences a business user understands", "steps": ["step by step what the DAX does, one line each, mention filter context where it matters"], "watchOut": "one sentence on edge cases (blanks, totals, filters) or empty"}`, { json: true });
+    $("#out").innerHTML = block("What it does", `<p>${esc(o.summary)}</p><ol>${(o.steps || []).map(s => `<li>${esc(s)}</li>`).join("")}</ol>${o.watchOut ? `<div class="note warn">${esc(o.watchOut)}</div>` : ""}`);
+    $("#msg").textContent = "";
+  } catch (e) { $("#msg").textContent = e.message; }
+};
+function verifyQuery(oldDax, newDax) {
+  let dim = null;
+  if (M) {
+    const dims = new Set(M.relationships.map(r => r.to.table));
+    const col = M.tables.filter(t => dims.has(t.name)).flatMap(t => t.columns.map(c => ({ t: t.name, c }))).find(x => /(state|region|district|category|department|branch|product|city|segment)/i.test(x.c.name));
+    if (col) dim = `'${col.t}'[${col.c.name}]`; else if (M.relationships[0]) dim = `'${M.relationships[0].to.table}'[${M.relationships[0].to.column}]`;
+  }
+  const ind = s => s.split("\n").join("\n        ");
+  return `// Run in Power BI Desktop (DAX query view) or DAX Studio.
+// Every row should show Difference = 0.
+EVALUATE
+${dim ? `SUMMARIZECOLUMNS(\n    ${dim},` : "ROW("}
+    "Original", (
+        ${ind(oldDax)}
+    ),
+    "Optimized", (
+        ${ind(newDax)}
+    ),
+    "Difference", (
+        ${ind(oldDax)}
+    ) - (
+        ${ind(newDax)}
+    )
+)`;
+}
+$("#optBtn").onclick = async () => {
+  if (need()) return; if (!Gemini.hasKey()) { $("#msg").textContent = "Add your Gemini key in AI settings."; return; }
+  $("#msg").innerHTML = '<span class="spinner"></span> Optimizing…';
+  const hits = ruleHits().map(h => "- " + h.msg).join("\n");
+  try {
+    const o = await Gemini.generate(`You are a senior DAX performance expert (SQLBI style). Review and optimize this measure. It must return exactly the same result in every filter context.
+${context()}
+DAX:
+${$("#dax").value}
+Rule checker findings:
+${hits || "none"}
+Return JSON: {"issues": ["short problem statements"], "optimized": "full optimized DAX expression only (no 'Name =')", "why": ["what changed and why it is faster or safer"], "sameResult": "yes | check - and one sentence on any case where results could differ"}
+If the measure is already good, return it unchanged and say so in why.`, { json: true, temperature: 0.2 });
+    const newDax = formatDax(o.optimized || $("#dax").value), oldDax = formatDax($("#dax").value);
+    $("#out").innerHTML = `<div class="two"><div>${block("Original", `<pre class="code">${esc(oldDax)}</pre>`)}</div><div>${block("Optimized", codeBox("optCode", newDax))}</div></div>` +
+      block("Issues found", `<ul>${(o.issues || []).map(x => `<li>${esc(x)}</li>`).join("") || "<li>None</li>"}</ul>`) +
+      block("What changed", `<ul>${(o.why || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul><div class="note ${/^yes/i.test(o.sameResult || "") ? "ok" : "warn"}">${esc(o.sameResult || "")}</div>`) +
+      block("Prove it returns the same numbers", `<p class="small muted">Run this query. If every Difference is 0, the optimized measure is safe to use.</p>${codeBox("verCode", verifyQuery(oldDax, newDax))}`);
+    wireCopy($("#out")); $("#msg").textContent = "";
+  } catch (e) { $("#msg").textContent = e.message; }
+};
+$("#writeBtn").onclick = async () => {
+  const d = $("#desc").value.trim(); if (!d) return;
+  if (!Gemini.hasKey()) { $("#wmsg").textContent = "Add your Gemini key in AI settings."; return; }
+  $("#wmsg").innerHTML = '<span class="spinner"></span> Writing…';
+  try {
+    const o = await Gemini.generate(`Write a Power BI DAX measure for this requirement (it may be in Hindi or English): ${d}
+${context()}
+Use best practices: DIVIDE instead of /, VAR for repeated parts, column filters instead of FILTER over whole tables, KEEPFILTERS where it matters. Use only tables and columns that exist${M ? "" : " (if no model is given, use clear placeholder names)"}.
+Return JSON: {"name": "measure name", "dax": "expression only", "formatString": "e.g. 0.0% or #,0", "explanation": "2 sentences in plain English", "assumptions": ["assumptions made, e.g. which date table"]}`, { json: true, temperature: 0.2 });
+    const code = `${o.name} =\n${formatDax(o.dax || "")}`;
+    $("#wout").innerHTML = block(esc(o.name || "New measure"), codeBox("newCode", code) + `<p class="small muted">Format string: ${esc(o.formatString || "-")}</p><p>${esc(o.explanation || "")}</p>${(o.assumptions || []).length ? `<div class="note warn"><b>Assumptions:</b> ${o.assumptions.map(esc).join("; ")}</div>` : ""}` +
+      `<div class="row" style="margin-top:8px"><button class="btn small ghost" id="toImprove">Check it in Improve</button></div>`);
+    wireCopy($("#wout")); $("#toImprove").onclick = () => { $("#mName").value = o.name || ""; $("#dax").value = formatDax(o.dax || ""); $$(".tab")[0].click(); $("#chkBtn").click(); };
+    $("#wmsg").textContent = "";
+  } catch (e) { $("#wmsg").textContent = e.message; }
+};
+
+// Open with a sample measure.
+$("#sampleModel").click(); { const i = M.measures.findIndex(m => m.name === "Active Schools"); if (i >= 0) { $("#pick").value = String(i); $("#pick").dispatchEvent(new Event("change")); $("#fmtBtn").click(); $("#chkBtn").click(); } }
+</script>
+</body>
+</html>

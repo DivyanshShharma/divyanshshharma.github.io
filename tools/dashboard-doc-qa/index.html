@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Doc & QA Studio – Power BI</title>
+<meta name="description" content="Reads a Power BI project (PBIP) and produces a model audit, bilingual (English and Hinglish) dashboard documentation and a measure-by-measure Excel validation pack.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../lib/shared.css">
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../assets/icons/favicon.png">
+<meta name="theme-color" content="#0E6E66">
+<style>
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:var(--surface-2);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font-size:1.4rem;line-height:1.2}
+.stat span{font-size:.84rem;color:var(--muted)}
+pre.code{background:var(--surface-2);border-radius:8px;padding:10px 12px;overflow:auto;margin:6px 0;white-space:pre-wrap}
+details.m{border-bottom:1px solid var(--line);padding:8px 0}
+details.m summary{cursor:pointer;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+details.m summary b{font-weight:600}
+.expl{margin:6px 0;font-size:.94rem}
+.expl .lbl{font-size:.78rem;font-weight:700;color:var(--muted);display:block}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar"><div>
+    <a class="back" href="../index.html">BI Copilot › All tools</a>
+    <h1>Dashboard Doc & QA Studio</h1>
+    <p class="lede">Point it at a Power BI project (.pbip folder). You get a model audit, unused measures and columns, bilingual documentation (English + Hinglish) and an Excel validation pack that checks every dashboard number measure by measure.</p>
+  </div></div>
+
+  <div id="settings"></div>
+
+  <section class="card">
+    <h2>1. Load a Power BI project</h2>
+    <p class="small muted">In Power BI Desktop: File → Save as → <i>Power BI project (.pbip)</i>. Then choose the folder that contains the <code>.SemanticModel</code> and <code>.Report</code> folders. Files are read in your browser and never uploaded.</p>
+    <div class="row">
+      <input type="file" id="folder" webkitdirectory directory multiple aria-label="Choose the PBIP folder">
+      <button class="btn ghost small" id="sample">Try sample project</button>
+    </div>
+    <div id="loadMsg" class="small muted" style="margin-top:10px">No project loaded yet.</div>
+  </section>
+
+  <section class="card hidden" id="work">
+    <div class="stats" id="stats"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="aiBtn">Explain measures with AI</button>
+      <span id="aiMsg" class="small muted">Adds plain-language explanations (English + Hinglish) and Excel cross-check formulas. Only DAX formulas and column names are sent, never data.</span>
+    </div>
+    <div class="tabs" role="tablist" style="margin-top:16px">
+      <button class="tab" data-panel="pAudit" aria-selected="true">Audit</button>
+      <button class="tab" data-panel="pMeasures" aria-selected="false">Measures</button>
+      <button class="tab" data-panel="pPages" aria-selected="false">Report pages</button>
+      <button class="tab" data-panel="pDocs" aria-selected="false">Documentation</button>
+      <button class="tab" data-panel="pPack" aria-selected="false">Validation pack</button>
+      <button class="tab" data-panel="pAsk" aria-selected="false">Ask about this dashboard</button>
+    </div>
+    <div id="pAudit"></div>
+    <div id="pMeasures" class="hidden"></div>
+    <div id="pPages" class="hidden"></div>
+    <div id="pDocs" class="hidden">
+      <p class="small muted">A complete dashboard document: pages and visuals, every measure with its DAX and meaning, tables, relationships and the audit. Opens in any browser; print it to PDF or open it in Word.</p>
+      <div class="row">
+        <div><label for="docTitle">Dashboard name</label><input type="text" id="docTitle" style="min-width:260px"></div>
+        <div><label for="docLang">Language</label><select id="docLang"><option value="both">English + Hinglish</option><option value="en">English</option><option value="hi">Hinglish</option></select></div>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="docBtn">Download documentation (.html)</button><button class="btn ghost" id="docPreview">Preview</button></div>
+      <div id="docNote" class="note info hidden"></div>
+      <iframe id="docFrame" title="Documentation preview" class="hidden" style="width:100%;height:600px;border:1px solid var(--line);border-radius:8px;margin-top:12px;background:#fff"></iframe>
+    </div>
+    <div id="pPack" class="hidden">
+      <p class="small muted">One sheet per measure shown on the dashboard: source table, filters, steps (English + Hinglish) to paste the data, an Excel formula that recalculates the number, a cell for the value the dashboard shows, and an OK / CHECK result. The Index sheet shows every check together.</p>
+      <div class="row"><button class="btn" id="packBtn">Download validation pack (.xlsx)</button><span id="packMsg" class="small muted"></span></div>
+    </div>
+    <div id="pAsk" class="hidden">
+      <p class="small muted">Ask anything about this dashboard: what a KPI means, how it is calculated, which table it comes from, which page shows it. Answers come only from the dashboard's structure and documentation, not from live numbers.</p>
+      <div class="row"><div class="grow"><label for="askQ">Question</label><input type="text" id="askQ" placeholder="e.g. How is Activation % calculated? / Active Schools kis table se aata hai?"></div>
+      <div><label for="askLang">Answer in</label><select id="askLang"><option>English</option><option>Hindi</option><option>Hinglish</option></select></div></div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="askBtn">Ask</button><span id="askMsg" class="small muted"></span></div>
+      <div id="chat" style="margin-top:12px"></div>
+      <h2 style="margin-top:18px">Put an "Ask about this dashboard" button in Power BI</h2>
+      <p class="small muted">Download a standalone assistant page for this dashboard. Host it where your users can open it (for example your company SharePoint or intranet, not a public site, because it contains the dashboard's structure). Then in Power BI add a button with Action → Web URL pointing to that page.</p>
+      <button class="btn ghost" id="assistBtn">Download assistant page (.html)</button>
+    </div>
+  </section>
+
+  <footer class="foot">Built by Divyansh Sharma. Reads TMDL or model.bim and PBIR or report.json. AI: Google Gemini with your own key.</footer>
+</div>
+
+<script src="../../lib/xlsx.full.min.js"></script>
+<script src="../../lib/shared.js"></script>
+<script src="../../lib/pbip.js"></script>
+<script src="../../lib/pbip-audit.js"></script>
+<script src="sample-project.js"></script>
+<script>
+let M = null, R = null, AUDIT = [], AI = Store.get("docqa_ai", {});
+// Prepared explanations for the sample project, shown when AI is off.
+const SAMPLE_AI = {
+  "Active Students": { en: "Number of students who used the platform at least once in the selected period.", hi: "Selected period mein kitne students ne platform kam se kam ek baar use kiya.", excel: "=SUM($E$10:$E$100000)" },
+  "Registered Students": { en: "Total students registered in the selected schools and period.", hi: "Selected schools aur period mein kul registered students.", excel: "=SUM($D$10:$D$100000)" },
+  "Activation %": { en: "Share of registered students who were active. Higher is better.", hi: "Registered students mein se kitne percent active the. Jitna zyada, utna accha.", excel: "=SUM($E$10:$E$100000)/SUM($D$10:$D$100000)" },
+  "Avg Usage (mins)": { en: "Average minutes spent on the platform by each active student.", hi: "Har active student ne platform pe average kitne minute bitaye.", excel: "=SUM($F$10:$F$100000)/SUM($E$10:$E$100000)" },
+  "Active Schools": { en: "Number of schools with at least one active student.", hi: "Kitne schools mein kam se kam ek student active tha.", excel: "=ROWS(UNIQUE(FILTER($A$10:$A$100000,$E$10:$E$100000>0)))" },
+  "Low Attendance Schools": { en: "Number of schools whose average attendance is below 70%.", hi: "Kitne schools ki average attendance 70% se kam hai.", excel: "" },
+  "Old Usage Hours": { en: "Total usage converted from minutes to hours. Not used on the dashboard.", hi: "Total usage ko minutes se hours mein badla gaya. Dashboard pe use nahi hota.", excel: "=SUM($F$10:$F$100000)/60" }
+};
+let IS_SAMPLE = false;
+
+mountSettings($("#settings"));
+setTabs($("#work"));
+const SEV = { high: "High", med: "Medium", low: "Low" };
+const colLetter = i => { let s = ""; i++; while (i > 0) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
+const aiKey = m => m.table + "|" + m.name + "|" + m.expression.length;
+
+function load(files, label) {
+  try {
+    const { model, report } = PBIP.parse(files);
+    if (!model.tables.length) throw new Error("No tables found. Choose the folder that contains the .SemanticModel folder (TMDL files or model.bim).");
+    M = model; R = report; AUDIT = PbipAudit.run(M, R);
+    $("#loadMsg").textContent = `Loaded ${label}.` + (R.pages.length ? "" : " No report pages found, so usage checks are skipped (choose the parent folder that also has the .Report folder).");
+    $("#docTitle").value = label.replace(/\.(pbip|SemanticModel|Report)$/i, "").replace(/^.*\//, "");
+    $("#work").classList.remove("hidden");
+    renderAll();
+  } catch (e) { $("#loadMsg").textContent = e.message; }
+}
+$("#folder").onchange = async e => { IS_SAMPLE = false;
+  $("#loadMsg").innerHTML = '<span class="spinner"></span> Reading files…';
+  const files = await PBIP.readFileList(e.target.files);
+  const root = (e.target.files[0]?.webkitRelativePath || "project").split("/")[0];
+  load(files, root);
+};
+$("#sample").onclick = () => { IS_SAMPLE = true; } ; $("#sample").addEventListener("click", () => load(Object.entries(SAMPLE_PBIP).map(([p, t]) => ({ path: "/" + p, text: t })), "School Usage (sample)"));
+
+function renderAll() {
+  const visCount = R.pages.reduce((a, p) => a + p.visuals.length, 0);
+  const unusedM = M.measures.filter(m => R.pages.length && !m.used).length;
+  const unusedC = M.tables.flatMap(t => t.columns).filter(c => R.pages.length && !c.used && !c.hidden).length;
+  const hi = AUDIT.filter(a => a.sev === "high").length;
+  const stats = [["Tables", M.tables.filter(t => !/^(LocalDateTable_|DateTableTemplate_)/.test(t.name)).length], ["Measures", M.measures.length], ["Relationships", M.relationships.length], ["Pages", R.pages.length], ["Visuals", visCount], ["Unused measures", unusedM], ["Unused columns", unusedC], ["High issues", hi]];
+  $("#stats").innerHTML = stats.map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  renderAudit(); renderMeasures(); renderPages();
+}
+
+function renderAudit() {
+  const el = $("#pAudit");
+  if (!AUDIT.length) { el.innerHTML = '<div class="note ok">No issues found.</div>'; return; }
+  const areas = [...new Set(AUDIT.map(a => a.area))];
+  el.innerHTML = `<div class="row" style="margin-bottom:10px"><label for="areaF">Show</label><select id="areaF" style="max-width:220px"><option value="">All areas (${AUDIT.length})</option>${areas.map(a => `<option>${esc(a)}</option>`).join("")}</select>
+    <button class="btn small ghost" id="dlAudit">Download audit (.xlsx)</button></div><div id="auditTable"></div>`;
+  const draw = () => {
+    const f = $("#areaF").value, rows = AUDIT.filter(a => !f || a.area === f);
+    $("#auditTable").innerHTML = `<div class="tablewrap"><table class="data"><thead><tr><th>Severity</th><th>Area</th><th>Object</th><th>Issue</th><th>Fix</th></tr></thead><tbody>${rows.map(a => `<tr><td><span class="pill ${a.sev}">${SEV[a.sev]}</span></td><td>${esc(a.area)}</td><td>${esc(a.object)}</td><td style="white-space:normal;min-width:260px">${esc(a.issue)}</td><td style="white-space:normal;min-width:260px">${esc(a.fix)}</td></tr>`).join("")}</tbody></table></div>`;
+  };
+  $("#areaF").onchange = draw; draw();
+  $("#dlAudit").onclick = () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Severity", "Area", "Object", "Issue", "Fix"], ...AUDIT.map(a => [SEV[a.sev], a.area, a.object, a.issue, a.fix])]), "Audit");
+    downloadBlob("model_audit.xlsx", XLSX.write(wb, { bookType: "xlsx", type: "array" }), "application/octet-stream");
+  };
+}
+
+function renderMeasures() {
+  const tables = new Set(M.tables.map(t => t.name.toLowerCase()));
+  $("#pMeasures").innerHTML = M.measures.map(m => {
+    const ai = AI[aiKey(m)], iss = PbipAudit.daxIssues(m, tables);
+    return `<details class="m"><summary><b>${esc(m.name)}</b><span class="muted small">${esc(m.table)}${m.displayFolder ? " · " + esc(m.displayFolder) : ""}</span>
+      ${R.pages.length ? (m.used ? `<span class="pill ok">${m.onVisuals.length ? "On " + m.onVisuals.length + " visual(s)" : "Used by other measures"}</span>` : '<span class="pill med">Unused</span>') : ""}
+      ${iss.length ? `<span class="pill high">${iss.length} DAX issue(s)</span>` : ""}</summary>
+      <pre class="code">${esc(m.expression)}</pre>
+      ${m.description ? `<p class="expl"><span class="lbl">Description in model</span>${esc(m.description)}</p>` : ""}
+      ${ai ? `<p class="expl"><span class="lbl">English</span>${esc(ai.en)}</p><p class="expl"><span class="lbl">Hinglish</span>${esc(ai.hi)}</p>${ai.excel ? `<p class="expl"><span class="lbl">Excel cross-check formula</span><code>${esc(ai.excel)}</code></p>` : ""}` : ""}
+      ${m.onVisuals.length ? `<p class="small muted">Used on: ${m.onVisuals.map(u => esc(u.page + " › " + u.visual)).join(", ")}</p>` : ""}
+      ${m.deps.length ? `<p class="small muted">Depends on: ${m.deps.map(esc).join(", ")}</p>` : ""}
+      ${iss.map(i => `<div class="note warn small">${esc(i.msg)}</div>`).join("")}
+    </details>`;
+  }).join("") || '<p class="muted">No measures in this model.</p>';
+}
+
+function renderPages() {
+  $("#pPages").innerHTML = R.pages.length ? R.pages.map(p => `<h2 style="margin-top:12px">${esc(p.name)} <span class="muted small">${p.visuals.length} visuals</span></h2>
+    <div class="tablewrap"><table class="data"><thead><tr><th>Visual</th><th>Type</th><th>Measures</th><th>Columns</th><th>Visual filters</th></tr></thead><tbody>
+    ${p.visuals.map(v => `<tr><td>${esc(v.title || "(no title)")}</td><td>${esc(v.type)}</td><td style="white-space:normal">${v.fields.filter(f => M.measures.some(m => m.name === f.name)).map(f => esc(f.name)).join(", ")}</td><td style="white-space:normal">${v.fields.filter(f => !M.measures.some(m => m.name === f.name)).map(f => esc(f.table + "[" + f.name + "]")).join(", ")}</td><td style="white-space:normal">${v.filterFields.map(f => esc(f.table + "[" + f.name + "]")).join(", ")}</td></tr>`).join("")}
+    </tbody></table></div>`).join("") : '<p class="muted">No report pages found in this project.</p>';
+}
+
+// ---------- AI explanations ----------
+function mainTable(m) {
+  const c = {}; m.baseColumns.forEach(k => { const t = k.split("|")[0]; c[t] = (c[t] || 0) + 1; });
+  const best = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+  return best ? M.tables.find(t => t.name.toLowerCase() === best[0]) : M.tables.find(t => t.name === m.table);
+}
+function layoutFor(m) {
+  const t = mainTable(m); if (!t) return null;
+  const cols = t.columns.filter(c => !c.calculated || true).map(c => c.name);
+  return { table: t.name, cols, map: cols.map((c, i) => `${colLetter(i)} = ${c}`).join(", ") };
+}
+
+$("#aiBtn").onclick = async () => {
+  if (!Gemini.hasKey()) {
+    if (IS_SAMPLE) { M.measures.forEach(m => { if (SAMPLE_AI[m.name]) AI[aiKey(m)] = SAMPLE_AI[m.name]; }); renderMeasures(); $("#aiMsg").innerHTML = DEMO_NOTE + "Prepared explanations for the sample project. Add a free key to explain your own measures."; return; }
+    $("#aiMsg").innerHTML = 'AI is off. <a href="#" onclick="openSettings();return false">Add your free key</a> to explain your measures.'; return;
+  }
+  const todo = M.measures.filter(m => !AI[aiKey(m)]);
+  if (!todo.length) { $("#aiMsg").textContent = "All measures already explained."; return; }
+  $("#aiBtn").disabled = true;
+  try {
+    for (let i = 0; i < todo.length; i += 10) {
+      const batch = todo.slice(i, i + 10);
+      $("#aiMsg").innerHTML = `<span class="spinner"></span> Explaining measures ${i + 1}–${i + batch.length} of ${todo.length}…`;
+      const items = batch.map(m => {
+        const L = layoutFor(m);
+        const depDax = m.deps.map(d => { const x = M.measures.find(y => y.name === d); return x ? `[${d}] = ${x.expression}` : ""; }).join("\n");
+        return `### ${m.name}\nDAX: ${m.expression}\n${depDax ? "Referenced measures:\n" + depDax + "\n" : ""}${L ? `Excel sheet layout: table ${L.table} pasted with headers in row 9 and data in rows 10 to 100000. Columns: ${L.map}.` : ""}`;
+      }).join("\n\n");
+      const prompt = `You document Power BI measures for dashboard users and for data validation.
+For each measure below return:
+- "en": 1-2 plain English sentences on what the number means for a business user (no DAX jargon).
+- "hi": the same meaning in Hinglish (Hindi in Roman script mixed with English terms), simple and natural.
+- "excel": ONE Excel 365 formula that recalculates the same number from the pasted data, using the given column letters and ranges like $B$10:$B$100000. Assume the pasted rows already have the same filters as the dashboard. Use SUM, SUMIFS, COUNTIFS, SUMPRODUCT, AVERAGEIFS, ROWS(UNIQUE(FILTER(...))) etc. Expand referenced measures into the formula. Start with "=". If it cannot be done reliably in one formula, return "".
+Return JSON: [{"name": "...", "en": "...", "hi": "...", "excel": "..."}]
+
+${items}`;
+      const out = await Gemini.generate(prompt, { json: true, temperature: 0.2 });
+      (Array.isArray(out) ? out : out.measures || []).forEach(o => {
+        const m = batch.find(x => x.name.toLowerCase() === String(o.name || "").toLowerCase()); if (!m) return;
+        AI[aiKey(m)] = { en: o.en || "", hi: o.hi || "", excel: /^=/.test(o.excel || "") ? o.excel : "" };
+      });
+      Store.set("docqa_ai", AI);
+    }
+    $("#aiMsg").textContent = "Done. Explanations are now in the Measures tab, the documentation and the validation pack.";
+    renderMeasures();
+  } catch (e) { $("#aiMsg").textContent = e.message; }
+  finally { $("#aiBtn").disabled = false; }
+};
+
+// ---------- Documentation ----------
+function buildDoc() {
+  const lang = $("#docLang").value, title = $("#docTitle").value || "Power BI dashboard";
+  const showEn = lang !== "hi", showHi = lang !== "en";
+  const L = (en, hi) => showEn && showHi ? `${en} <span class="hi">/ ${hi}</span>` : showEn ? en : hi;
+  const tables = new Set(M.tables.map(t => t.name.toLowerCase()));
+  const realTables = M.tables.filter(t => !/^(LocalDateTable_|DateTableTemplate_)/.test(t.name));
+  const missing = M.measures.filter(m => !AI[aiKey(m)]).length;
+  const css = `body{font-family:Calibri,"Segoe UI",Arial,sans-serif;color:#1b2630;max-width:980px;margin:24px auto;padding:0 18px;line-height:1.45}
+  h1{font-size:26px;margin:0}h2{font-size:19px;border-bottom:2px solid #0E6E66;padding-bottom:3px;margin-top:28px}h3{font-size:15px;margin:18px 0 4px}
+  table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}th,td{border:1px solid #cfd8df;padding:5px 7px;text-align:left;vertical-align:top}th{background:#e8eef2}
+  pre{background:#f2f5f7;padding:8px 10px;font-size:12px;white-space:pre-wrap;border-radius:4px}.hi{color:#55636e}.meta{color:#55636e;font-size:13px}
+  .high{color:#b3261e;font-weight:700}.med{color:#9a5b00;font-weight:700}.low{color:#55636e}@media print{h2{page-break-after:avoid}.m{page-break-inside:avoid}}`;
+  let h = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)} – Documentation</title><style>${css}</style></head><body>
+  <h1>${esc(title)}</h1><p class="meta">${L("Dashboard documentation", "Dashboard ka documentation")} · ${new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })} · ${L("Generated with Dashboard Doc & QA Studio", "Dashboard Doc & QA Studio se banaya gaya")}</p>
+  <h2>1. ${L("Overview", "Overview")}</h2>
+  <table><tr><th>${L("Tables", "Tables")}</th><td>${realTables.length}</td><th>${L("Measures", "Measures")}</th><td>${M.measures.length}</td></tr>
+  <tr><th>${L("Report pages", "Report pages")}</th><td>${R.pages.length}</td><th>${L("Visuals", "Visuals")}</th><td>${R.pages.reduce((a, p) => a + p.visuals.length, 0)}</td></tr></table>`;
+  if (R.pages.length) {
+    h += `<h2>2. ${L("Pages and visuals", "Pages aur visuals")}</h2>`;
+    R.pages.forEach(p => {
+      h += `<h3>${esc(p.name)}</h3><table><tr><th>${L("Visual", "Visual")}</th><th>${L("Type", "Type")}</th><th>${L("Measures", "Measures")}</th><th>${L("Fields", "Fields")}</th></tr>` +
+        p.visuals.map(v => `<tr><td>${esc(v.title || "-")}</td><td>${esc(v.type)}</td><td>${v.fields.filter(f => M.measures.some(m => m.name === f.name)).map(f => esc(f.name)).join(", ")}</td><td>${v.fields.filter(f => !M.measures.some(m => m.name === f.name)).map(f => esc(f.table + "[" + f.name + "]")).join(", ")}</td></tr>`).join("") + "</table>";
+    });
+  }
+  h += `<h2>3. ${L("Measures (KPI dictionary)", "Measures (KPI dictionary)")}</h2>`;
+  M.measures.forEach(m => {
+    const ai = AI[aiKey(m)] || {}; const iss = PbipAudit.daxIssues(m, tables);
+    h += `<div class="m"><h3>${esc(m.name)}</h3><p class="meta">${L("Table", "Table")}: ${esc(m.table)}${m.displayFolder ? " · " + esc(m.displayFolder) : ""}${m.formatString ? " · " + L("Format", "Format") + ": " + esc(m.formatString) : ""}${m.onVisuals.length ? " · " + L("Used on", "Use hota hai") + ": " + m.onVisuals.map(u => esc(u.page + " › " + u.visual)).join(", ") : R.pages.length && !m.used ? " · <span class='med'>" + L("Not used on the dashboard", "Dashboard pe use nahi ho raha") + "</span>" : ""}</p>
+      ${m.description ? `<p>${esc(m.description)}</p>` : ""}${showEn && ai.en ? `<p><b>Meaning:</b> ${esc(ai.en)}</p>` : ""}${showHi && ai.hi ? `<p><b>Matlab:</b> ${esc(ai.hi)}</p>` : ""}
+      <pre>${esc(m.expression)}</pre>${iss.map(i => `<p class="med">⚠ ${esc(i.msg)}</p>`).join("")}</div>`;
+  });
+  h += `<h2>4. ${L("Tables and columns", "Tables aur columns")}</h2>`;
+  realTables.forEach(t => {
+    const src = t.partitions[0]?.source || "";
+    h += `<h3>${esc(t.name)}${t.hidden ? " (hidden)" : ""}</h3>${src ? `<p class="meta">${L("Source", "Source")}: ${esc(src.split("\n").find(l => /\(/.test(l)) || src).trim().slice(0, 160)}</p>` : ""}
+      <table><tr><th>${L("Column", "Column")}</th><th>${L("Type", "Type")}</th><th>${L("Notes", "Notes")}</th></tr>${t.columns.map(c => `<tr><td>${esc(c.name)}</td><td>${esc(c.dataType)}</td><td>${c.calculated ? L("Calculated", "Calculated") + ": <code>" + esc(c.expression) + "</code> " : ""}${c.hidden ? L("Hidden", "Hidden") + " " : ""}${R.pages.length && !c.used && !c.hidden ? "<span class='med'>" + L("Unused", "Use nahi ho raha") + "</span>" : ""}</td></tr>`).join("")}</table>`;
+  });
+  if (M.relationships.length) h += `<h2>5. ${L("Relationships", "Relationships")}</h2><table><tr><th>${L("From (many)", "From (many)")}</th><th>${L("To (one)", "To (one)")}</th><th>${L("Direction", "Direction")}</th><th>${L("Active", "Active")}</th></tr>${M.relationships.map(r => `<tr><td>${esc(r.from.table + "[" + r.from.column + "]")}</td><td>${esc(r.to.table + "[" + r.to.column + "]")}</td><td>${r.bothDirections ? "Both" : "Single"}</td><td>${r.active ? "Yes" : "No"}</td></tr>`).join("")}</table>`;
+  h += `<h2>6. ${L("Audit findings", "Audit findings")}</h2><table><tr><th>${L("Severity", "Severity")}</th><th>${L("Object", "Object")}</th><th>${L("Issue", "Issue")}</th><th>${L("Fix", "Fix")}</th></tr>${AUDIT.map(a => `<tr><td class="${a.sev}">${SEV[a.sev]}</td><td>${esc(a.object)}</td><td>${esc(a.issue)}</td><td>${esc(a.fix)}</td></tr>`).join("")}</table></body></html>`;
+  return { html: h, missing, title };
+}
+$("#docBtn").onclick = () => { const d = buildDoc(); downloadBlob(`${d.title.replace(/[^\w\- ]+/g, "").trim() || "dashboard"} - Documentation.html`, d.html, "text/html"); docNote(d.missing); };
+$("#docPreview").onclick = () => { const d = buildDoc(); const f = $("#docFrame"); f.classList.remove("hidden"); f.srcdoc = d.html; docNote(d.missing); };
+function docNote(missing) {
+  const n = $("#docNote"); n.classList.toggle("hidden", !missing);
+  n.textContent = `${missing} measure(s) have no plain-language explanation yet. Click "Explain measures with AI" first for a complete document.`;
+}
+
+// ---------- Validation pack ----------
+function sheetName(i, name, used) {
+  let s = `${i}_${name}`.replace(/[\[\]\*\?\/\\:]/g, "").replace(/\s+/g, "_").slice(0, 31);
+  while (used.has(s)) s = s.slice(0, 28) + "_" + used.size; used.add(s); return s;
+}
+$("#packBtn").onclick = () => {
+  const list = R.pages.length ? M.measures.filter(m => m.onVisuals.length) : M.measures;
+  if (!list.length) { $("#packMsg").textContent = "No measures found on the report pages."; return; }
+  const wb = XLSX.utils.book_new(), used = new Set(["Index"]);
+  const index = [[`${$("#docTitle").value || "Dashboard"}: Excel cross-check, one sheet per measure`], ["Each sheet says which Power BI table to copy and how. Paste the data, type the number the dashboard shows, and the Check column turns OK or CHECK."], [], ["#", "Page", "Visual", "Measure", "Sheet", "Excel value", "Dashboard shows", "Check"]];
+  const sheets = [];
+  list.forEach((m, k) => {
+    const n = k + 1, sn = sheetName(n, m.name, used), L = layoutFor(m), ai = AI[aiKey(m)] || {};
+    const pages = [...new Set(m.onVisuals.map(u => u.page))].join(", ") || "-";
+    const visuals = m.onVisuals.map(u => u.visual).join(", ") || "-";
+    const cols = m.baseColumns.map(c => c.split("|")[1]).join(", ");
+    const pct = /%/.test(m.formatString), dp = pct ? 3 : 2;
+    const aoa = [
+      [`${n}. ${m.name}   (Page: ${pages}; Visual: ${visuals})`],
+      [`TABLE: ${L ? L.table : m.table}   |   COLUMNS USED: ${cols || "-"}`],
+      [`EN: 1) Power BI Desktop > Data view > open table ${L ? L.table : m.table}. 2) Apply the same filters/slicers as the dashboard page (${pages}). 3) Right-click the table > Copy table, and paste into cell A9 of this sheet (headers in row 9). 4) Type the number the dashboard shows in D7.`],
+      [`Hinglish: 1) Power BI Desktop > Data view > table ${L ? L.table : m.table} kholo. 2) Dashboard page (${pages}) pe jo filters/slicers lage hain wahi lagao. 3) Table pe right-click > Copy table, aur is sheet ke A9 pe paste karo (headers row 9 mein). 4) Dashboard pe jo number dikh raha hai wo D7 mein likho.`],
+      [],
+      ["", "", "", "", "", ""],
+      ["Excel value", null, "Dashboard shows", null, "Check", null],
+      ["DAX", m.expression],
+      L ? L.cols : []
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["B7"] = ai.excel ? { t: "n", f: ai.excel.replace(/^=/, "") } : { t: "s", v: "(add formula)" };
+    ws["F7"] = { t: "s", f: `IF(D7="","ENTER VALUE",IF(ISNUMBER(B7),IF(ROUND(B7,${dp})=ROUND(D7,${dp}),"OK","CHECK"),"ADD FORMULA"))` };
+    ws["!cols"] = [{ wch: 16 }, { wch: 18 }, { wch: 16 }, { wch: 16 }, { wch: 10 }, { wch: 14 }];
+    ws["!ref"] = "A1:" + colLetter(Math.max(5, (L ? L.cols.length : 1) - 1)) + "9";
+    sheets.push([ws, sn]);
+    index.push([n, pages, visuals, m.name, sn, null, null, null]);
+  });
+  const wsI = XLSX.utils.aoa_to_sheet(index);
+  list.forEach((m, k) => {
+    const r = k + 5, sn = sheets[k][1];
+    wsI["F" + r] = { t: "n", f: `'${sn}'!B7` }; wsI["G" + r] = { t: "n", f: `'${sn}'!D7` }; wsI["H" + r] = { t: "s", f: `'${sn}'!F7` };
+  });
+  wsI["!cols"] = [{ wch: 4 }, { wch: 18 }, { wch: 26 }, { wch: 28 }, { wch: 26 }, { wch: 12 }, { wch: 15 }, { wch: 12 }];
+  XLSX.utils.book_append_sheet(wb, wsI, "Index");
+  sheets.forEach(([ws, sn]) => XLSX.utils.book_append_sheet(wb, ws, sn));
+  downloadBlob(`${($("#docTitle").value || "Dashboard").replace(/[^\w\- ]+/g, "").trim()} - Validation pack.xlsx`, XLSX.write(wb, { bookType: "xlsx", type: "array" }), "application/octet-stream");
+  const missing = list.filter(m => !(AI[aiKey(m)] || {}).excel).length;
+  $("#packMsg").textContent = `${list.length} measure sheet(s) created.` + (missing ? ` ${missing} sheet(s) need the Excel formula filled in by hand (run "Explain measures with AI" to fill them automatically).` : "");
+};
+
+// ---------- Ask about this dashboard ----------
+function knowledgePack() {
+  const title = $("#docTitle").value || "Dashboard";
+  const lines = [`DASHBOARD: ${title}`];
+  R.pages.forEach(p => { lines.push(`PAGE "${p.name}": ` + p.visuals.map(v => `${v.title || v.type} (${v.type}: ${v.fields.map(f => f.name).join(", ")})`).join("; ")); });
+  M.measures.forEach(m => { const ai = AI[aiKey(m)] || {};
+    lines.push(`MEASURE "${m.name}" [table ${m.table}${m.formatString ? ", format " + m.formatString : ""}]${m.onVisuals.length ? " used on " + m.onVisuals.map(u => u.page + " > " + u.visual).join(", ") : m.used ? " used by other measures" : " not used on the dashboard"}\n  DAX: ${m.expression.replace(/\s+/g, " ")}${m.description ? "\n  Description: " + m.description : ""}${ai.en ? "\n  Meaning: " + ai.en : ""}`); });
+  M.tables.filter(t => !/^(LocalDateTable_|DateTableTemplate_)/.test(t.name)).forEach(t => lines.push(`TABLE "${t.name}" columns: ${t.columns.map(c => c.name + (c.calculated ? " (calculated: " + c.expression + ")" : "")).join(", ")}${t.partitions[0] && t.partitions[0].source ? "\n  Source: " + t.partitions[0].source.replace(/\s+/g, " ").slice(0, 200) : ""}`));
+  M.relationships.forEach(r => lines.push(`RELATIONSHIP ${r.from.table}[${r.from.column}] -> ${r.to.table}[${r.to.column}]${r.bothDirections ? " (both directions)" : ""}${r.active ? "" : " (inactive)"}`));
+  return lines.join("\n").slice(0, 120000);
+}
+const ASK_RULES = "Answer only from the dashboard knowledge below. If the answer is not there, say so. Explain DAX in plain words for business users; mention the exact measure, table and page names. Keep it under 120 words. No markdown headings.";
+$("#askBtn").onclick = async () => {
+  const q = $("#askQ").value.trim(); if (!q) return;
+  if (!Gemini.hasKey()) {
+    // Local answer: find the measure named in the question and describe it from the model.
+    const m = M.measures.slice().sort((a, b) => b.name.length - a.name.length).find(x => q.toLowerCase().includes(x.name.toLowerCase()));
+    const ai = m && (AI[aiKey(m)] || {});
+    const ans = m ? `${m.name}: ${ai.en || m.description || "a measure in table " + m.table + "."}\nCalculated as: ${m.expression.replace(/\s+/g, " ")}\nTable: ${m.table}${m.onVisuals.length ? "\nShown on: " + m.onVisuals.map(u => u.page + " > " + u.visual).join(", ") : ""}` : "AI is off, so only questions that name a measure can be answered. Add a free key for full answers.";
+    $("#chat").insertAdjacentHTML("afterbegin", `<div class="card" style="margin-bottom:8px"><p class="small muted" style="margin:0">${esc(q)} ${DEMO_NOTE}</p><p style="margin:6px 0 0;white-space:pre-wrap">${esc(ans)}</p></div>`);
+    $("#askQ").value = ""; return;
+  }
+  $("#askMsg").innerHTML = '<span class="spinner"></span> Thinking…';
+  try {
+    const a = await Gemini.generate(`${ASK_RULES}\nAnswer language: ${$("#askLang").value}${$("#askLang").value === "Hinglish" ? " (Hindi in Roman script)" : ""}.\n\n${knowledgePack()}\n\nQuestion: ${q}`, { temperature: 0.2 });
+    $("#chat").insertAdjacentHTML("afterbegin", `<div class="card" style="margin-bottom:8px"><p class="small muted" style="margin:0">${esc(q)}</p><p style="margin:6px 0 0;white-space:pre-wrap">${esc(a.trim())}</p></div>`);
+    $("#askQ").value = ""; $("#askMsg").textContent = "";
+  } catch (e) { $("#askMsg").textContent = e.message; }
+};
+$("#askQ").addEventListener("keydown", e => { if (e.key === "Enter") $("#askBtn").click(); });
+$("#assistBtn").onclick = () => {
+  const title = $("#docTitle").value || "Dashboard";
+  const kp = JSON.stringify(knowledgePack()).replace(/</g, "\\u003c");
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} – Ask about this dashboard</title>
+<style>body{font-family:"Segoe UI",system-ui,sans-serif;max-width:760px;margin:0 auto;padding:20px 16px;color:#1b2630;background:#f4f6f8}h1{font-size:22px}input,select,button{font:inherit;padding:9px 11px;border-radius:8px;border:1px solid #cfd8df}button{background:#0E6E66;color:#fff;border-color:#0E6E66;cursor:pointer}.a{background:#fff;border:1px solid #d6dee5;border-radius:10px;padding:12px;margin:10px 0;white-space:pre-wrap}.q{color:#5a6b78;font-size:14px}.row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1 1 260px}small{color:#5a6b78}</style></head>
+<body><h1>${esc(title)}: ask about this dashboard</h1><p><small>Ask what a number means, how it is calculated or where it comes from. English, Hindi or Hinglish.</small></p>
+<details><summary><small>AI key</small></summary><p><small>Paste a Google Gemini API key once; it stays in this browser.</small></p><input id="k" type="password" style="width:100%"></details>
+<div class="row" style="margin-top:10px"><input id="q" placeholder="e.g. Activation % kaise calculate hota hai?"><select id="l"><option>English</option><option>Hindi</option><option>Hinglish</option></select><button id="b">Ask</button></div><div id="out"></div>
+<script>const KP=${kp};const MODEL=${JSON.stringify(Gemini.model())};const RULES=${JSON.stringify(ASK_RULES)};
+const k=document.getElementById("k");try{k.value=localStorage.getItem("gemini_key")?JSON.parse(localStorage.getItem("gemini_key")):""}catch(e){}
+k.onchange=()=>{try{localStorage.setItem("gemini_key",JSON.stringify(k.value.trim()))}catch(e){}};
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function ask(){const q=document.getElementById("q").value.trim();if(!q)return;const key=k.value.trim();if(!key){alert("Add the AI key first.");return;}
+const out=document.getElementById("out");out.insertAdjacentHTML("afterbegin",'<div class="a" id="p"><span class="q">'+esc(q)+'</span>\\nThinking…</div>');
+try{const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:RULES+"\\nAnswer language: "+document.getElementById("l").value+"\\n\\n"+KP+"\\n\\nQuestion: "+q}]}],generationConfig:{temperature:0.2}})});
+const j=await r.json();const t=(j.candidates&&j.candidates[0].content.parts.map(p=>p.text).join(""))||(j.error&&j.error.message)||"No answer.";document.getElementById("p").innerHTML='<span class="q">'+esc(q)+'</span>\\n'+esc(t.trim());}
+catch(e){document.getElementById("p").textContent="Could not reach the AI: "+e.message}document.getElementById("p").removeAttribute("id");document.getElementById("q").value=""}
+document.getElementById("b").onclick=ask;document.getElementById("q").addEventListener("keydown",e=>{if(e.key==="Enter")ask()});<\/script></body></html>`;
+  downloadBlob(`${title.replace(/[^\w\- ]+/g, "").trim()} - Ask about this dashboard.html`, html, "text/html");
+};
+
+// Open with the sample project.
+$("#sample").click();
+</script>
+</body>
+</html>

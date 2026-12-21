@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BI Copilot – AI tools for analytics work</title>
+<meta name="description" content="BI Copilot by Divyansh Sharma: six AI tools for analytics and Power BI work.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../lib/shared.css">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../assets/icons/favicon.png">
+<meta name="theme-color" content="#0E6E66">
+<style>
+.wrap{max-width:1180px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:18px}
+.grid>*{min-width:0}
+.t{background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden;text-decoration:none;color:var(--ink);display:flex;flex-direction:column;transition:transform .2s ease,box-shadow .2s ease}
+.t:hover{transform:translateY(-4px);box-shadow:0 16px 34px rgba(0,0,0,.14)}
+.t .shot{aspect-ratio:16/9;overflow:hidden;background:var(--surface-2);border-bottom:1px solid var(--line)}
+.t .shot img{width:100%;height:100%;object-fit:cover;object-position:top left;display:block}
+.t .b{padding:16px 18px;display:flex;gap:12px}
+.t .ic{width:42px;height:42px;border-radius:12px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:none}
+.t h2{margin:0 0 4px;font-size:1.15rem}
+.t p{margin:0;color:var(--muted);font-size:.94rem}
+.start{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}
+@media (max-width:820px){.start{grid-template-columns:1fr}}
+.start div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px}
+@media (prefers-reduced-motion:reduce){.t{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar"><div>
+    <a class="back" href="../index.html">← Divyansh Sharma · Portfolio</a>
+    <h1>BI Copilot</h1>
+    <p class="lede">Six AI tools for analytics work: design dashboards, ask data questions in plain language, document and validate reports, fix slow DAX and write the update. Every tool opens with sample data.</p>
+  </div></div>
+  <div id="settings"></div>
+  <div class="grid" id="grid"></div>
+  <div class="start">
+    <div><b>1. Try it on sample data</b><p class="small muted">Each tool loads a sample on open, so you see a real result straight away.</p></div>
+    <div><b>2. Use your own files</b><p class="small muted">CSV, Excel, Power BI projects and Performance Analyzer exports are read in your browser and never uploaded.</p></div>
+    <div><b>3. Turn on AI (optional)</b><p class="small muted">Add a free Google Gemini key once in the AI bar above. It works across all six tools.</p></div>
+  </div>
+  <footer class="foot">Built by Divyansh Sharma.</footer>
+</div>
+<script src="../lib/shared.js"></script>
+<script>
+mountSettings($("#settings"));
+const SHOT = { "dashboard-designer": "designer", "ask-your-data": "ask", "dashboard-doc-qa": "docqa", "performance-doctor": "perf", "dax-copilot": "dax", "report-narrator": "narrator" };
+$("#grid").innerHTML = TOOLS.map(([slug, name, desc, icon]) => `<a class="t" href="${slug}/index.html"><div class="shot"><img src="../assets/shots/${SHOT[slug]}.jpg" alt="" loading="lazy"></div><div class="b"><span class="ic">${toolIcon(icon)}</span><div><h2>${esc(name)}</h2><p>${esc(desc)}</p></div></div></a>`).join("");
+</script>
+</body>
+</html>

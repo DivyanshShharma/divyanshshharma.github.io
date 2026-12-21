@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report Narrator – AI data summaries</title>
+<meta name="description" content="Turns a dataset into a ready-to-send summary: compares this period with the last one, finds the biggest risers and fallers, and writes an executive summary, email or WhatsApp update in English, Hindi or Hinglish.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../lib/shared.css">
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="icon" href="../../assets/icons/favicon.png">
+<meta name="theme-color" content="#0E6E66">
+<style>.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}.kpi{background:var(--surface-2);border-radius:10px;padding:10px 12px}.kpi b{font-size:1.3rem;display:block}.up{color:var(--ok)}.down{color:var(--bad)}#story{white-space:pre-wrap;font-size:1rem;line-height:1.55}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar"><div>
+    <a class="back" href="../index.html">BI Copilot › All tools</a>
+    <h1>Report Narrator</h1>
+    <p class="lede">Load the data behind a report. It compares the latest period with the previous one, finds what moved and why, and writes the update for you: an executive summary, an email or a WhatsApp message, in English, Hindi or Hinglish.</p>
+  </div></div>
+  <div id="settings"></div>
+
+  <section class="card">
+    <h2>1. Data</h2>
+    <div class="row">
+      <div><label for="sampleSel">Sample dataset</label><select id="sampleSel"><option value="">Choose…</option></select></div>
+      <div><label for="file">or your CSV / Excel</label><br><input type="file" id="file" accept=".csv,.xlsx,.xls"></div>
+    </div>
+    <div id="dataMsg" class="small muted" style="margin-top:8px">No data loaded yet.</div>
+  </section>
+
+  <section class="card hidden" id="cfg">
+    <h2>2. What to compare</h2>
+    <div class="row">
+      <div><label for="period">Period column</label><select id="period"></select></div>
+      <div><label for="cur">Current period</label><select id="cur"></select></div>
+      <div><label for="prev">Compare with</label><select id="prev"></select></div>
+      <div><label for="by">Break down by</label><select id="by"></select></div>
+    </div>
+    <label style="display:block;margin-top:10px">Metrics</label><div class="row" id="metrics"></div>
+    <div class="row" style="margin-top:10px">
+      <div><label for="fmt">Format</label><select id="fmt"><option>Executive summary</option><option>Email to stakeholders</option><option>WhatsApp update</option><option>Bullet points</option></select></div>
+      <div><label for="aud">Audience</label><select id="aud"><option>Senior leadership</option><option>Field / regional managers</option><option>Client or government officials</option></select></div>
+      <div><label for="lang">Language</label><select id="lang"><option>English</option><option>Hindi</option><option>Hinglish</option></select></div>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="write">Write the update</button><button class="btn ghost" id="factsOnly">Show numbers only</button><span id="msg" class="small muted"></span></div>
+  </section>
+
+  <section class="card hidden" id="out">
+    <div class="grid3" id="kpis"></div>
+    <div class="row" style="margin-top:14px;justify-content:space-between"><h2 style="margin:0">The update</h2><div class="row"><button class="btn small ghost" id="copy">Copy</button><button class="btn small ghost" id="dl">Download (.txt)</button></div></div>
+    <div id="story" class="note info"></div>
+    <h2 style="margin-top:16px">What moved</h2>
+    <div class="chartbox"><canvas id="chart" aria-label="Change by category"></canvas></div>
+    <div id="movers" style="margin-top:12px"></div>
+  </section>
+  <footer class="foot">Built by Divyansh Sharma. All numbers are calculated in your browser; only the calculated summary (not raw rows) is sent to the AI.</footer>
+</div>
+<script src="../../lib/xlsx.full.min.js"></script>
+<script src="../../lib/chart.umd.js"></script>
+<script src="../../lib/shared.js"></script>
+<script src="../../lib/samples.js"></script>
+<script>
+mountSettings($("#settings"));
+let D = null, FACTS = null, chart = null;
+const AVG = /(pct|percent|rate|score|avg|average|tenure|days|ratio)/i, DATEY = /(date|month|period|year|week|quarter)/i;
+Samples.list.forEach(([id, n]) => $("#sampleSel").insertAdjacentHTML("beforeend", `<option value="${id}">${esc(n)}</option>`));
+$("#sampleSel").onchange = e => { if (e.target.value) { const s = Samples.get(e.target.value); setData(s.header, s.rows, s.name); } };
+$("#file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const wb = /\.csv$/i.test(f.name) ? XLSX.read(await f.text(), { type: "string" }) : XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true });
+  const a = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+  setData(a[0].map((h, i) => String(h ?? "col" + (i + 1))), a.slice(1).filter(r => r.some(v => v !== null && v !== "")).map(r => r.map(v => v instanceof Date ? v.toISOString().slice(0, 10) : v)), f.name);
+};
+const isNum = i => D.rows.slice(0, 200).every(r => r[i] === null || r[i] === "" || !isNaN(+r[i]));
+const periodKey = v => { const s = String(v ?? ""); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 7) : s; };
+function setData(header, rows, label) {
+  D = { header, rows };
+  const nums = header.map((h, i) => i).filter(i => isNum(i) && !DATEY.test(header[i]) && !/(code|_id$|^id$|grade)/i.test(header[i]));
+  const pri = n => /(revenue|amount|sales|loan|active|headcount|profit)/i.test(n) ? 0 : 1;
+  nums.sort((a, b) => pri(header[a]) - pri(header[b]));
+  const cats = header.map((h, i) => i).filter(i => !isNum(i) && !DATEY.test(header[i]) && new Set(rows.map(r => r[i])).size <= 60);
+  const dates = header.map((h, i) => i).filter(i => DATEY.test(header[i]) || /^\d{4}-\d{2}/.test(String(rows[0][i])));
+  $("#period").innerHTML = dates.map(i => `<option value="${i}">${esc(header[i])}</option>`).join("") || '<option value="">(no period column found)</option>';
+  $("#by").innerHTML = cats.map(i => `<option value="${i}">${esc(header[i])}</option>`).join("");
+  $("#metrics").innerHTML = nums.map((i, k) => `<label class="small" style="font-weight:400"><input type="checkbox" value="${i}" ${k < 3 ? "checked" : ""}> ${esc(header[i])}</label>`).join("");
+  $("#dataMsg").textContent = `${label}: ${rows.length.toLocaleString("en-IN")} rows.`;
+  fillPeriods(); $("#cfg").classList.remove("hidden"); $("#out").classList.add("hidden");
+}
+function fillPeriods() {
+  const i = +$("#period").value; if (isNaN(i)) return;
+  const ps = [...new Set(D.rows.map(r => periodKey(r[i])).filter(Boolean))].sort();
+  const o = ps.map(p => `<option>${esc(p)}</option>`).join("");
+  $("#cur").innerHTML = o; $("#prev").innerHTML = o;
+  $("#cur").value = ps[ps.length - 1]; $("#prev").value = ps[ps.length - 2] || ps[0];
+}
+$("#period").onchange = fillPeriods;
+function agg(rows, i) { const v = rows.map(r => +r[i]).filter(x => !isNaN(x)); const s = v.reduce((a, b) => a + b, 0); return AVG.test(D.header[i]) ? (v.length ? s / v.length : 0) : s; }
+function nf(n) { const a = Math.abs(n); return a >= 1e7 ? (n / 1e7).toFixed(2) + " Cr" : a >= 1e5 ? (n / 1e5).toFixed(2) + " L" : a >= 100 ? Math.round(n).toLocaleString("en-IN") : (+n.toFixed(1)).toString(); }
+const pct = (a, b) => b ? (a - b) / Math.abs(b) * 100 : null;
+function compute() {
+  const pi = +$("#period").value, cur = $("#cur").value, prev = $("#prev").value, bi = +$("#by").value;
+  const mets = $$("#metrics input:checked").map(x => +x.value);
+  if (isNaN(pi) || !mets.length) throw new Error("Choose a period column and at least one metric.");
+  const C = D.rows.filter(r => periodKey(r[pi]) === cur), P = D.rows.filter(r => periodKey(r[pi]) === prev);
+  const metrics = mets.map(i => { const c = agg(C, i), p = agg(P, i); return { name: D.header[i], type: AVG.test(D.header[i]) ? "average" : "total", current: c, previous: p, changePct: pct(c, p) }; });
+  let movers = [];
+  if (!isNaN(bi)) {
+    const m = mets[0], groups = {};
+    [...C.map(r => [r, "c"]), ...P.map(r => [r, "p"])].forEach(([r, t]) => { const k = r[bi] ?? "(blank)"; (groups[k] = groups[k] || { c: [], p: [] })[t].push(r); });
+    movers = Object.entries(groups).map(([k, g]) => { const c = agg(g.c, m), p = agg(g.p, m); return { name: k, current: c, previous: p, change: c - p, changePct: pct(c, p) }; }).sort((a, b) => b.change - a.change);
+  }
+  return { periodColumn: D.header[pi], current: cur, previous: prev, breakdown: isNaN(bi) ? null : D.header[bi], mainMetric: D.header[mets[0]], metrics, risers: movers.filter(x => x.change > 0).slice(0, 3), fallers: movers.filter(x => x.change < 0).slice(-3).reverse(), allMovers: movers };
+}
+function showFacts(F) {
+  $("#out").classList.remove("hidden");
+  $("#kpis").innerHTML = F.metrics.map(m => `<div class="kpi"><span class="small muted">${esc(m.name)} (${m.type})</span><b>${nf(m.current)}</b><span class="small ${m.changePct >= 0 ? "up" : "down"}">${m.changePct === null ? "n/a" : (m.changePct >= 0 ? "▲ " : "▼ ") + Math.abs(m.changePct).toFixed(1) + "%"} vs ${esc(F.previous)} (${nf(m.previous)})</span></div>`).join("");
+  if (chart) chart.destroy();
+  const mv = F.allMovers.slice(0, 8).concat(F.allMovers.length > 8 ? F.allMovers.slice(-4) : []).filter((v, i, a) => a.indexOf(v) === i);
+  const cs = getComputedStyle(document.documentElement);
+  chart = new Chart($("#chart"), { type: "bar", data: { labels: mv.map(x => String(x.name)), datasets: [{ label: `Change in ${F.mainMetric}`, data: mv.map(x => x.change), backgroundColor: mv.map(x => x.change >= 0 ? cs.getPropertyValue("--ok") : cs.getPropertyValue("--bad")) }] },
+    options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: cs.getPropertyValue("--muted"), callback: v => nf(v) } }, y: { ticks: { color: cs.getPropertyValue("--muted") } } } } });
+  $("#movers").innerHTML = F.breakdown ? `<p class="small"><b>Biggest risers:</b> ${F.risers.map(x => `${esc(x.name)} (+${nf(x.change)})`).join(", ") || "none"}<br><b>Biggest fallers:</b> ${F.fallers.map(x => `${esc(x.name)} (${nf(x.change)})`).join(", ") || "none"}</p>` : "";
+}
+function templateStory(F) {
+  const m = F.metrics.map(x => `${x.name} ${x.type === "average" ? "averaged" : "was"} ${nf(x.current)} in ${F.current}, ${x.changePct === null ? "" : (x.changePct >= 0 ? "up " : "down ") + Math.abs(x.changePct).toFixed(1) + "% "}from ${nf(x.previous)} in ${F.previous}.`).join(" ");
+  const r = F.breakdown ? ` By ${F.breakdown}, the biggest increase in ${F.mainMetric} came from ${F.risers.map(x => x.name).join(", ") || "none"}, and the biggest drop from ${F.fallers.map(x => x.name).join(", ") || "none"}.` : "";
+  return m + r;
+}
+async function run(useAi) {
+  try {
+    FACTS = compute(); showFacts(FACTS);
+    if (!useAi) { $("#story").textContent = templateStory(FACTS); $("#msg").textContent = "Numbers calculated. Written with a simple template (no AI)."; return; }
+    if (!Gemini.hasKey()) { $("#story").textContent = templateStory(FACTS); $("#msg").textContent = "No AI key, so a simple template was used. Add a key in AI settings for a written update."; return; }
+    $("#msg").innerHTML = '<span class="spinner"></span> Writing…'; $("#story").textContent = "";
+    const facts = JSON.stringify({ ...FACTS, allMovers: undefined, metrics: FACTS.metrics.map(m => ({ ...m, current: +m.current.toFixed(2), previous: +m.previous.toFixed(2), changePct: m.changePct === null ? null : +m.changePct.toFixed(1) })) });
+    const lang = $("#lang").value;
+    $("#story").textContent = (await Gemini.generate(`Write a ${$("#fmt").value} for ${$("#aud").value}, in ${lang}${lang === "Hinglish" ? " (Hindi in Roman script mixed with English terms)" : ""}.
+Use only these calculated facts (Indian number format: lakh / crore where large). Lead with the most important change, then what drove it (risers and fallers), then one suggested follow-up action. Be specific with numbers, calm and factual, no hype. ${$("#fmt").value === "WhatsApp update" ? "Max 80 words, short lines, 2-3 relevant emojis at most." : $("#fmt").value === "Email to stakeholders" ? "Include a subject line on the first line, then greeting, 2 short paragraphs, sign-off with [Your name]." : "Max 140 words."} Plain text, no markdown symbols.
+Facts: ${facts}`, { temperature: 0.4 })).trim();
+    $("#msg").textContent = "Done. Check the numbers before sending.";
+  } catch (e) { $("#msg").textContent = e.message; }
+}
+$("#write").onclick = () => run(true);
+$("#factsOnly").onclick = () => run(false);
+$("#copy").onclick = async () => { try { await navigator.clipboard.writeText($("#story").textContent); $("#msg").textContent = "Copied."; } catch (e) { $("#msg").textContent = "Select the text and copy it."; } };
+$("#dl").onclick = () => downloadBlob("update.txt", $("#story").textContent, "text/plain");
+
+// Open with a sample update.
+$("#sampleSel").value = "sales"; $("#sampleSel").dispatchEvent(new Event("change")); $("#factsOnly").click();
+</script>
+</body>
+</html>
